@@ -38,6 +38,7 @@ def get_jira_client() -> JiraClient:
 class BulkFilterRequest(BaseModel):
     project: str | None = None
     status: str | None = None
+    issue_type: str | None = None
     organization: str | None = None
     label: str | None = None
     search_text: str | None = None
@@ -57,7 +58,7 @@ def get_metadata(
     current_user: User | None = Depends(get_current_user_optional),
     jira: JiraClient = Depends(get_jira_client),
 ):
-    """Retorna proyectos, estados y organizaciones reales desde Jira para popular los filtros."""
+    """Retorna proyectos, estados, organizaciones y tipos de incidencia reales desde Jira para popular los filtros."""
     try:
         return get_bulk_metadata(jira)
     except Exception as e:
@@ -80,6 +81,7 @@ def preview_issues(
             label=payload.label,
             search_text=payload.search_text,
             custom_jql=payload.custom_jql,
+            issue_type=payload.issue_type,
         )
         issues = search_issues_for_bulk(jira, jql=jql, limit=payload.limit)
         return {

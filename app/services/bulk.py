@@ -18,11 +18,12 @@ ORG_FIELD = settings.jira_organization_field_id or "customfield_10002"
 
 
 def get_bulk_metadata(jira: JiraClient) -> dict[str, Any]:
-    """Obtiene metadatos útiles para la interfaz de filtros: proyectos, estados y organizaciones."""
+    """Obtiene metadatos útiles para la interfaz de filtros: proyectos, estados, organizaciones y tipos de solicitud."""
     metadata: dict[str, Any] = {
         "projects": [],
         "statuses": [],
         "organizations": [],
+        "issue_types": [],
         "org_field": ORG_FIELD,
     }
 
@@ -76,6 +77,29 @@ def get_bulk_metadata(jira: JiraClient) -> dict[str, Any]:
     except Exception as e:
         logger.warning(f"Error al obtener organizaciones de Jira: {e}")
 
+    # 4. Tipos de Solicitud / Incidencia (Issue Types)
+    try:
+        resp = jira.session.get(f"{jira.base_url}/rest/api/3/issuetype", timeout=15)
+        if resp.ok:
+            clean_types = []
+            for t in resp.json():
+                clean_types.append({
+                    "id": str(t.get("id")),
+                    "name": t.get("name"),
+                    "description": t.get("description", ""),
+                    "icon_url": t.get("iconUrl"),
+                    "subtask": bool(t.get("subtask", False)),
+                })
+            # Priorizar "Asistencia Soporte TI" (ID 10146) al tope de la lista
+            def sort_issue_type(item: dict[str, Any]) -> tuple[int, str]:
+                if item["id"] == "10146" or item["name"].strip().lower() == "asistencia soporte ti":
+                    return (0, item["name"])
+                return (1, item["name"])
+
+            metadata["issue_types"] = sorted(clean_types, key=sort_issue_type)
+    except Exception as e:
+        logger.warning(f"Error al obtener tipos de incidencia de Jira: {e}")
+
     return metadata
 
 
@@ -86,6 +110,7 @@ def build_jql_from_filters(
     label: str | None = None,
     search_text: str | None = None,
     custom_jql: str | None = None,
+    issue_type: str | None = None,
 ) -> str:
     """Construye un JQL a partir de filtros simples o devuelve el JQL personalizado."""
     if custom_jql and custom_jql.strip():
@@ -95,7 +120,19 @@ def build_jql_from_filters(
     if project and project.strip():
         clauses.append(f'project = "{project.strip()}"')
     if status and status.strip():
-        clauses.append(f'status = "{status.strip()}"')
+        st = status.strip()
+        if st.upper() == "EMPTY" or st.lower() in ("sin estado", "status is empty"):
+            clauses.append("status is EMPTY")
+        else:
+            clauses.append(f'status = "{st}"')
+    if issue_type and issue_type.strip():
+        it = issue_type.strip()
+        if it.upper() == "EMPTY" or it.lower() in ("sin tipo", "issuetype is empty"):
+            clauses.append("issuetype is EMPTY")
+        elif it.isdigit():
+            clauses.append(f"issuetype = {it}")
+        else:
+            clauses.append(f'issuetype = "{it}"')
     if organization and organization.strip():
         clauses.append(f'Organizations = "{organization.strip()}"')
     if label and label.strip():
@@ -122,6 +159,7 @@ def search_issues_for_bulk(
         "created",
         "updated",
         "labels",
+        "issuetype",
         ORG_FIELD,
     ]
 
@@ -134,7 +172,7 @@ def search_issues_for_bulk(
             jql=jql,
             max_results=batch_size,
             next_page_token=next_token,
-            extra_fields=[ORG_FIELD, "labels"],
+            extra_fields=[ORG_FIELD, "labels", "issuetype"],
         )
         batch = res.get("issues", [])
         for iss in batch:
@@ -149,16 +187,29 @@ def search_issues_for_bulk(
                     else:
                         org_names.append(str(o))
 
+            # Extraer tipo de incidencia
+            itype = f.get("issuetype") or {}
+            issue_type_name = itype.get("name") or "Sin Tipo"
+            issue_type_id = str(itype.get("id", ""))
+            issue_type_icon = itype.get("iconUrl")
+
+            # Extraer estado
+            st = f.get("status")
+            status_name = st.get("name") if (st and isinstance(st, dict)) else (st if st else "Sin Estado")
+
             all_issues.append({
                 "key": iss.get("key"),
                 "summary": f.get("summary") or "Sin resumen",
-                "status": f.get("status", {}).get("name") or "Desconocido",
+                "status": status_name,
                 "project": f.get("project", {}).get("name") or f.get("project", {}).get("key") or "",
                 "assignee": f.get("assignee", {}).get("displayName") if f.get("assignee") else "Sin Asignar",
                 "created": f.get("created"),
                 "updated": f.get("updated"),
                 "labels": f.get("labels") or [],
                 "organizations": org_names,
+                "issue_type": issue_type_name,
+                "issue_type_id": issue_type_id,
+                "issue_type_icon": issue_type_icon,
             })
             if len(all_issues) >= limit:
                 break
@@ -188,6 +239,8 @@ def apply_bulk_operation_single(
     - clear_labels: {}
     - set_assignee: { "account_id": str | None }
     - add_comment: { "body": str }
+    - set_issue_type: { "issue_type_id": str, "issue_type_name": str }
+    - transition_status: { "status_name": str, "transition_id": str | None }
     """
     if dry_run:
         # En modo simulación solo validamos la operación y retornamos éxito descriptivo
@@ -204,6 +257,12 @@ def apply_bulk_operation_single(
             msg = f"[Simulación] Se quitará la etiqueta '{params.get('label')}' de {issue_key}"
         elif operation == "add_comment":
             msg = f"[Simulación] Se añadirá un comentario a {issue_key}"
+        elif operation == "set_issue_type":
+            type_label = params.get("issue_type_name") or params.get("issue_type_id")
+            msg = f"[Simulación] Se cambiará el Tipo de Solicitud a '{type_label}' en {issue_key}"
+        elif operation == "transition_status":
+            st_label = params.get("status_name") or params.get("transition_id")
+            msg = f"[Simulación] Se transicionará el estado a '{st_label}' en {issue_key}"
         return {"key": issue_key, "success": True, "message": msg, "dry_run": True}
 
     # EJECUCIÓN REAL
@@ -312,6 +371,51 @@ def apply_bulk_operation_single(
             resp = jira.session.post(comment_url, json=payload, timeout=25)
             if resp.status_code in (200, 201):
                 return {"key": issue_key, "success": True, "message": "Comentario añadido con éxito."}
+            return {"key": issue_key, "success": False, "message": f"Error Jira {resp.status_code}: {resp.text}"}
+
+        elif operation == "set_issue_type":
+            issue_type_id = str(params.get("issue_type_id", "")).strip()
+            if not issue_type_id:
+                return {"key": issue_key, "success": False, "message": "ID de tipo de incidencia no especificado."}
+            payload = {"fields": {"issuetype": {"id": issue_type_id}}}
+            resp = jira.session.put(url, json=payload, timeout=25)
+            if resp.status_code in (200, 204):
+                type_label = params.get("issue_type_name") or issue_type_id
+                return {"key": issue_key, "success": True, "message": f"Tipo de solicitud cambiado a '{type_label}' con éxito."}
+            return {"key": issue_key, "success": False, "message": f"Error Jira {resp.status_code}: {resp.text}"}
+
+        elif operation == "transition_status":
+            target_status = str(params.get("status_name", "")).strip()
+            transition_id = str(params.get("transition_id", "")).strip()
+
+            # Si no se pasó transition_id, buscar transiciones posibles para el ticket
+            if not transition_id:
+                t_url = f"{jira.base_url}/rest/api/3/issue/{issue_key}/transitions"
+                t_resp = jira.session.get(t_url, timeout=15)
+                if not t_resp.ok:
+                    return {"key": issue_key, "success": False, "message": f"No se pudieron consultar transiciones de Jira: {t_resp.text}"}
+                avail = t_resp.json().get("transitions", [])
+                matched = None
+                for trans in avail:
+                    to_name = (trans.get("to", {}).get("name") or "").lower()
+                    tr_name = (trans.get("name") or "").lower()
+                    if target_status.lower() in (to_name, tr_name):
+                        matched = trans
+                        break
+                if not matched:
+                    avail_names = [f"'{t.get('name')}' (a {t.get('to', {}).get('name')})" for t in avail]
+                    return {
+                        "key": issue_key,
+                        "success": False,
+                        "message": f"No hay transición disponible hacia '{target_status}'. Opciones posibles: {', '.join(avail_names) if avail_names else 'Ninguna'}",
+                    }
+                transition_id = str(matched["id"])
+
+            t_post_url = f"{jira.base_url}/rest/api/3/issue/{issue_key}/transitions"
+            t_payload = {"transition": {"id": transition_id}}
+            resp = jira.session.post(t_post_url, json=t_payload, timeout=25)
+            if resp.status_code in (200, 204):
+                return {"key": issue_key, "success": True, "message": f"Estado cambiado a '{target_status or transition_id}' con éxito."}
             return {"key": issue_key, "success": False, "message": f"Error Jira {resp.status_code}: {resp.text}"}
 
         else:

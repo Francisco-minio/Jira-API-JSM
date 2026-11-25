@@ -448,26 +448,35 @@
             <label for="filterStatus">Estado</label>
             <select id="filterStatus">
               <option value="">Todos los estados</option>
+              <option value="EMPTY">⚠️ [Sin Estado / Status Vacío]</option>
             </select>
           </div>
         </div>
 
         <div class="field-group">
           <div class="field">
+            <label for="filterIssueType">Tipo de Solicitud (Issue Type)</label>
+            <select id="filterIssueType">
+              <option value="">Todos los tipos</option>
+            </select>
+          </div>
+          <div class="field">
             <label for="filterOrg">Organización (JSM)</label>
             <select id="filterOrg">
               <option value="">Cualquier organización</option>
             </select>
           </div>
+        </div>
+
+        <div class="field-group">
           <div class="field">
             <label for="filterLabel">Etiqueta (Label)</label>
             <input type="text" id="filterLabel" placeholder="Ej: soporte, urgente">
           </div>
-        </div>
-
-        <div class="field" style="margin-bottom: 20px;">
-          <label for="filterText">Buscar por Texto / Resumen</label>
-          <input type="text" id="filterText" placeholder="Palabras clave en el título o descripción...">
+          <div class="field">
+            <label for="filterText">Buscar por Texto / Resumen</label>
+            <input type="text" id="filterText" placeholder="Palabras clave en el título o descripción...">
+          </div>
         </div>
       </div>
 
@@ -479,6 +488,9 @@
         </div>
         <div class="jql-helper">Consultas frecuentes de ejemplo:</div>
         <div class="jql-tags">
+          <span class="jql-tag" onclick="setJqlExample('status is EMPTY')">⚠️ status is EMPTY (Sin estado)</span>
+          <span class="jql-tag" onclick="setJqlExample('issuetype = \"Asistencia Soporte TI\"')">Asistencia Soporte TI (10146)</span>
+          <span class="jql-tag" onclick="setJqlExample('status is EMPTY OR issuetype = 10146')">Sin estado O Asistencia Soporte TI</span>
           <span class="jql-tag" onclick="setJqlExample('Organizations = \"MaqSur\"')">Organizations = "MaqSur"</span>
           <span class="jql-tag" onclick="setJqlExample('project = MABC AND Organizations is not empty')">MABC con Organización</span>
           <span class="jql-tag" onclick="setJqlExample('project = MABC AND status in (\"En Curso\", \"En Progreso\")')">MABC en progreso</span>
@@ -516,8 +528,14 @@
       <div class="field" style="margin-bottom: 18px;">
         <label for="operationSelect">Tipo de Operación</label>
         <select id="operationSelect" onchange="renderOperationParams()">
+          <optgroup label="Tipo de Solicitud (Issue Type)">
+            <option value="set_issue_type" selected>Cambiar / Asignar Tipo de Solicitud (Issue Type)</option>
+          </optgroup>
+          <optgroup label="Flujo y Estado">
+            <option value="transition_status">Cambiar Estado (Transición de Flujo)</option>
+          </optgroup>
           <optgroup label="Organizaciones (JSM)">
-            <option value="remove_org" selected>Remover Organización específica</option>
+            <option value="remove_org">Remover Organización específica</option>
             <option value="clear_orgs">Vaciar campo Organización (dejar sin organizaciones)</option>
             <option value="add_org">Agregar Organización</option>
           </optgroup>
@@ -597,17 +615,18 @@
             <th style="width: 44px; text-align: center;">
               <input type="checkbox" id="thSelectAll" onchange="toggleSelectAll(this.checked)">
             </th>
-            <th style="width: 130px;">Clave</th>
+            <th style="width: 110px;">Clave</th>
+            <th style="width: 160px;">Tipo</th>
             <th>Resumen</th>
             <th style="width: 140px;">Estado</th>
             <th style="width: 140px;">Organización</th>
-            <th style="width: 150px;">Asignado</th>
+            <th style="width: 140px;">Asignado</th>
             <th style="width: 110px;">Etiquetas</th>
           </tr>
         </thead>
         <tbody id="ticketsTableBody">
           <tr>
-            <td colspan="7">
+            <td colspan="8">
               <div class="empty-state">
                 <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
                 <div style="font-weight: 600; font-size: 1rem; color: var(--text);">No hay tickets cargados</div>
@@ -660,7 +679,7 @@
 {% block extra_scripts %}
 <script>
   let jiraBaseUrl = "{{ jira_base_url }}".replace(/\/$/, "");
-  let metadata = { projects: [], statuses: [], organizations: [], org_field: "customfield_10002" };
+  let metadata = { projects: [], statuses: [], organizations: [], issue_types: [], org_field: "customfield_10002" };
   let currentIssues = [];
   let selectedKeys = new Set();
   let lastExecutionReport = null;
@@ -701,6 +720,17 @@
       selStatus.appendChild(opt);
     });
 
+    const selType = document.getElementById("filterIssueType");
+    if (selType && metadata.issue_types) {
+      metadata.issue_types.forEach(t => {
+        const opt = document.createElement("option");
+        opt.value = t.id;
+        const isTarget = t.id === "10146" || (t.name && t.name.toLowerCase() === "asistencia soporte ti");
+        opt.textContent = isTarget ? `⭐ ${t.name} (10146)` : `${t.name} (ID: ${t.id})`;
+        selType.appendChild(opt);
+      });
+    }
+
     const selOrg = document.getElementById("filterOrg");
     metadata.organizations.forEach(o => {
       const opt = document.createElement("option");
@@ -727,7 +757,36 @@
     const container = document.getElementById("operationParamsContainer");
     container.innerHTML = "";
 
-    if (op === "remove_org" || op === "add_org") {
+    if (op === "set_issue_type") {
+      const fieldDiv = document.createElement("div");
+      fieldDiv.className = "field";
+      fieldDiv.innerHTML = `
+        <label for="opIssueTypeSelect">Nuevo Tipo de Solicitud (Issue Type)</label>
+        <select id="opIssueTypeSelect">
+          ${(metadata.issue_types || []).map(t => {
+            const isTarget = t.id === "10146" || (t.name && t.name.toLowerCase() === "asistencia soporte ti");
+            return `<option value="${t.id}" ${isTarget ? 'selected' : ''}>${isTarget ? '⭐ ' : ''}${t.name} (ID: ${t.id})</option>`;
+          }).join("")}
+        </select>
+        <div style="font-size: 0.78rem; color: var(--muted); margin-top: 4px;">
+          Se actualizará el campo Tipo de Solicitud (Issue Type) en todos los tickets seleccionados al tipo indicado.
+        </div>
+      `;
+      container.appendChild(fieldDiv);
+    } else if (op === "transition_status") {
+      const fieldDiv = document.createElement("div");
+      fieldDiv.className = "field";
+      fieldDiv.innerHTML = `
+        <label for="opStatusSelect">Estado Destino de la Transición</label>
+        <select id="opStatusSelect">
+          ${(metadata.statuses || []).map(s => `<option value="${s.name}">${s.name} (${s.category || 'Estado'})</option>`).join("")}
+        </select>
+        <div style="font-size: 0.78rem; color: var(--muted); margin-top: 4px;">
+          Se ejecutará la transición de flujo en Jira para mover los tickets seleccionados hacia este estado.
+        </div>
+      `;
+      container.appendChild(fieldDiv);
+    } else if (op === "remove_org" || op === "add_org") {
       const fieldDiv = document.createElement("div");
       fieldDiv.className = "field";
       fieldDiv.innerHTML = `
@@ -812,6 +871,7 @@
     if (isAssisted) {
       payload.project = document.getElementById("filterProject").value || null;
       payload.status = document.getElementById("filterStatus").value || null;
+      payload.issue_type = document.getElementById("filterIssueType")?.value || null;
       payload.organization = document.getElementById("filterOrg").value || null;
       payload.label = document.getElementById("filterLabel").value || null;
       payload.search_text = document.getElementById("filterText").value || null;
@@ -862,7 +922,7 @@
     if (currentIssues.length === 0) {
       tbody.innerHTML = `
         <tr>
-          <td colspan="7">
+          <td colspan="8">
             <div class="empty-state">
               <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
               <div style="font-weight: 600; font-size: 1rem; color: var(--text);">No se encontraron tickets</div>
@@ -879,6 +939,22 @@
       const tr = document.createElement("tr");
       if (isChecked) tr.classList.add("selected");
       tr.id = `row-${iss.key}`;
+
+      const typeIcon = iss.issue_type_icon
+        ? `<img src="${iss.issue_type_icon}" alt="" style="width: 16px; height: 16px; border-radius: 3px; vertical-align: middle; flex-shrink: 0;">`
+        : '';
+      const isTargetType = iss.issue_type_id === '10146' || (iss.issue_type && iss.issue_type.toLowerCase() === 'asistencia soporte ti');
+      const typeHtml = `
+        <span style="display: inline-flex; align-items: center; gap: 6px; font-size: 0.82rem; font-weight: 600; color: ${isTargetType ? 'var(--accent)' : 'var(--text)'};">
+          ${typeIcon}
+          <span>${iss.issue_type || 'Sin Tipo'}</span>
+        </span>
+      `;
+
+      const isStatusEmpty = !iss.status || iss.status === 'Sin Estado' || iss.status === 'Desconocido';
+      const statusHtml = isStatusEmpty
+        ? `<span class="status-badge" style="background: rgba(239, 68, 68, 0.15); color: #f87171; border-color: rgba(239, 68, 68, 0.3);">⚠️ Sin Estado</span>`
+        : `<span class="status-badge">${iss.status}</span>`;
 
       const orgsHtml = (iss.organizations && iss.organizations.length > 0)
         ? iss.organizations.map(o => `<span class="org-tag">${o}</span>`).join(" ")
@@ -898,12 +974,11 @@
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg>
           </a>
         </td>
+        <td>${typeHtml}</td>
         <td style="max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${iss.summary}">
           ${iss.summary}
         </td>
-        <td>
-          <span class="status-badge">${iss.status}</span>
-        </td>
+        <td>${statusHtml}</td>
         <td>${orgsHtml}</td>
         <td style="color: var(--muted); font-size: 0.85rem;">${iss.assignee}</td>
         <td>${labelsHtml}</td>
@@ -956,6 +1031,7 @@
   function resetAll() {
     document.getElementById("filterProject").value = "";
     document.getElementById("filterStatus").value = "";
+    if (document.getElementById("filterIssueType")) document.getElementById("filterIssueType").value = "";
     document.getElementById("filterOrg").value = "";
     document.getElementById("filterLabel").value = "";
     document.getElementById("filterText").value = "";
@@ -981,7 +1057,22 @@
 
     // Obtener parámetros según operación
     const params = {};
-    if (op === "remove_org" || op === "add_org") {
+    if (op === "set_issue_type") {
+      const sel = document.getElementById("opIssueTypeSelect");
+      if (!sel || !sel.value) {
+        alert("Por favor selecciona el tipo de solicitud.");
+        return;
+      }
+      params.issue_type_id = sel.value;
+      params.issue_type_name = sel.options[sel.selectedIndex]?.text?.replace(/⭐\s*|\(ID:.*\)/g, "").trim();
+    } else if (op === "transition_status") {
+      const sel = document.getElementById("opStatusSelect");
+      if (!sel || !sel.value) {
+        alert("Por favor selecciona el estado destino.");
+        return;
+      }
+      params.status_name = sel.value;
+    } else if (op === "remove_org" || op === "add_org") {
       const sel = document.getElementById("opOrgSelect");
       params.org_id = sel.value;
       params.org_name = sel.options[sel.selectedIndex]?.text;
