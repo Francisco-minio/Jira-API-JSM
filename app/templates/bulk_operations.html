@@ -616,17 +616,18 @@
               <input type="checkbox" id="thSelectAll" onchange="toggleSelectAll(this.checked)">
             </th>
             <th style="width: 110px;">Clave</th>
-            <th style="width: 160px;">Tipo</th>
+            <th style="width: 150px;">Tipo</th>
             <th>Resumen</th>
-            <th style="width: 140px;">Estado</th>
+            <th style="width: 130px;">Estado</th>
+            <th style="width: 150px;">Informador</th>
             <th style="width: 140px;">Organización</th>
-            <th style="width: 140px;">Asignado</th>
-            <th style="width: 110px;">Etiquetas</th>
+            <th style="width: 130px;">Asignado</th>
+            <th style="width: 100px;">Etiquetas</th>
           </tr>
         </thead>
         <tbody id="ticketsTableBody">
           <tr>
-            <td colspan="8">
+            <td colspan="9">
               <div class="empty-state">
                 <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
                 <div style="font-weight: 600; font-size: 1rem; color: var(--text);">No hay tickets cargados</div>
@@ -679,10 +680,49 @@
 {% block extra_scripts %}
 <script>
   let jiraBaseUrl = "{{ jira_base_url }}".replace(/\/$/, "");
+  let currentUserName = "{{ current_user.full_name or current_user.username or 'Soporte TI' if current_user else 'Soporte TI' }}";
   let metadata = { projects: [], statuses: [], organizations: [], issue_types: [], org_field: "customfield_10002" };
   let currentIssues = [];
   let selectedKeys = new Set();
   let lastExecutionReport = null;
+
+  const COMMENT_TEMPLATES = {
+    tpl_review: {
+      type: "public",
+      body: `Estimado/a {informador},
+
+Le informamos que su solicitud {ticket} se encuentra actualmente en proceso de atención y revisión técnica por nuestro equipo con fecha {fecha}.
+
+Nos pondremos en contacto a la brevedad ante cualquier avance o resolución.
+
+Atentamente,
+{mi_nombre}
+Soporte TI`
+    },
+    tpl_info: {
+      type: "public",
+      body: `Estimado/a {informador},
+
+Con respecto a su requerimiento {ticket}, necesitamos información adicional de su parte para poder continuar con la atención.
+
+Agradecemos responder a esta solicitud a la brevedad con los detalles solicitados para proceder con la gestión.
+
+Saludos cordiales,
+{mi_nombre}
+Soporte TI`
+    },
+    tpl_internal: {
+      type: "internal",
+      body: `[NOTA INTERNA - SEGUIMIENTO {fecha}]
+Ticket: {ticket}
+Informador: {informador}
+
+Se realiza revisión técnica y seguimiento masivo del requerimiento.
+Queda registrado para control de gestión y cómputo de horas de soporte.
+
+Registrado por: {mi_nombre}`
+    }
+  };
 
   document.addEventListener("DOMContentLoaded", () => {
     loadMetadata();
@@ -820,11 +860,94 @@
       `;
     } else if (op === "add_comment") {
       container.innerHTML = `
-        <div class="field">
-          <label for="opCommentBody">Texto del Comentario</label>
-          <textarea id="opCommentBody" rows="3" placeholder="Escribe el comentario que se agregará a cada ticket..." style="resize: vertical;"></textarea>
+        <!-- Selector de Tipo de Comentario: Público vs Interno -->
+        <div class="field" style="margin-bottom: 14px;">
+          <label>Tipo y Visibilidad del Comentario Masivo</label>
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+            <label id="lblCommentPublic" style="display: flex; align-items: center; gap: 10px; padding: 12px 14px; background: rgba(14, 165, 233, 0.14); border: 2px solid var(--accent); border-radius: 12px; cursor: pointer; transition: all 0.2s ease;">
+              <input type="radio" name="commentVisibility" value="public" checked onchange="onCommentVisibilityChange()">
+              <div>
+                <div style="font-weight: 700; color: #38bdf8; font-size: 0.9rem; display: flex; align-items: center; gap: 6px;">
+                  📢 A Cliente (Público)
+                </div>
+                <div style="font-size: 0.75rem; color: var(--muted); margin-top: 2px;">
+                  Visible para el cliente en el portal JSM y notifica por email.
+                </div>
+              </div>
+            </label>
+
+            <label id="lblCommentInternal" style="display: flex; align-items: center; gap: 10px; padding: 12px 14px; background: rgba(251, 191, 36, 0.05); border: 2px solid rgba(251, 191, 36, 0.3); border-radius: 12px; cursor: pointer; transition: all 0.2s ease;">
+              <input type="radio" name="commentVisibility" value="internal" onchange="onCommentVisibilityChange()">
+              <div>
+                <div style="font-weight: 700; color: var(--warn); font-size: 0.9rem; display: flex; align-items: center; gap: 6px;">
+                  🔒 Nota Interna
+                </div>
+                <div style="font-size: 0.75rem; color: var(--muted); margin-top: 2px;">
+                  Solo visible para agentes de soporte (privado en Jira).
+                </div>
+              </div>
+            </label>
+          </div>
+        </div>
+
+        <!-- Selector de 3 Plantillas Personalizadas -->
+        <div class="field" style="margin-bottom: 14px;">
+          <label for="commentTemplateSelect" style="display: flex; justify-content: space-between;">
+            <span>Cargar Plantilla Prediseñada</span>
+            <span style="font-size: 0.75rem; color: var(--accent); font-weight: 600;">(3 plantillas listas)</span>
+          </label>
+          <select id="commentTemplateSelect" onchange="loadCommentTemplate(this.value)">
+            <option value="">-- Seleccionar una plantilla prediseñada --</option>
+            <option value="tpl_review" selected>📋 1. Actualización de Estado / En Revisión (A Cliente)</option>
+            <option value="tpl_info">❓ 2. Solicitud de Información Adicional (A Cliente)</option>
+            <option value="tpl_internal">📝 3. Nota Interna de Seguimiento / Auditoría (Interno)</option>
+          </select>
+        </div>
+
+        <!-- Variables y Firma -->
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px;">
+          <div class="field">
+            <label for="opMyNameInput">Mi Nombre / Firma ({mi_nombre})</label>
+            <input type="text" id="opMyNameInput" value="${currentUserName || 'Soporte TI'}" placeholder="Tu nombre o cargo" oninput="updateCommentPreview()">
+          </div>
+          <div class="field">
+            <label for="opDateInput">Fecha ({fecha})</label>
+            <input type="text" id="opDateInput" value="${new Date().toLocaleDateString('es-CL')}" readonly style="background: rgba(0,0,0,0.3); color: var(--muted);">
+          </div>
+        </div>
+
+        <!-- Botones de inserción de variables -->
+        <div class="field" style="margin-bottom: 8px;">
+          <label style="margin-bottom: 4px;">Insertar Variables en el Cursor:</label>
+          <div class="jql-tags" style="margin-top: 0;">
+            <button type="button" class="jql-tag" onclick="insertCommentVariable('{informador}')" title="Nombre o email del informador/cliente">👤 + {informador}</button>
+            <button type="button" class="jql-tag" onclick="insertCommentVariable('{ticket}')" title="Clave del ticket (Ej: MABC-1234)">🎫 + {ticket}</button>
+            <button type="button" class="jql-tag" onclick="insertCommentVariable('{fecha}')" title="Fecha actual (Ej: 27/11/2026)">📅 + {fecha}</button>
+            <button type="button" class="jql-tag" onclick="insertCommentVariable('{mi_nombre}')" title="Tu nombre o firma definida">✍️ + {mi_nombre}</button>
+            <button type="button" class="jql-tag" onclick="insertCommentVariable('{resumen}')" title="Título o resumen del ticket">📄 + {resumen}</button>
+          </div>
+        </div>
+
+        <!-- Área de texto del mensaje -->
+        <div class="field" style="margin-bottom: 14px;">
+          <label for="opCommentBody">Mensaje del Comentario</label>
+          <textarea id="opCommentBody" rows="6" placeholder="Escribe el mensaje aquí o selecciona una plantilla arriba..." oninput="updateCommentPreview()" style="resize: vertical; font-family: inherit; font-size: 0.92rem; line-height: 1.5;"></textarea>
+        </div>
+
+        <!-- Caja de Vista Previa en Vivo -->
+        <div id="commentPreviewBox" style="background: rgba(15, 23, 42, 0.85); border: 1px dashed var(--panel-border); border-radius: 12px; padding: 14px 16px; margin-top: 8px;">
+          <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
+            <span style="font-size: 0.8rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em;">
+              👁️ Vista Previa en Vivo (<span id="previewTicketKey">Ejemplo</span>)
+            </span>
+            <span id="previewVisibilityBadge" class="status-badge in-progress" style="font-size: 0.72rem;">📢 A Cliente (Público)</span>
+          </div>
+          <div id="commentPreviewContent" style="font-size: 0.88rem; color: var(--text); white-space: pre-wrap; line-height: 1.5; background: rgba(0,0,0,0.25); padding: 10px 12px; border-radius: 8px; min-height: 48px;">
+            (Escribe un comentario o selecciona una plantilla para ver la vista previa)
+          </div>
         </div>
       `;
+      loadCommentTemplate("tpl_review");
     }
   }
 
@@ -922,7 +1045,7 @@
     if (currentIssues.length === 0) {
       tbody.innerHTML = `
         <tr>
-          <td colspan="8">
+          <td colspan="9">
             <div class="empty-state">
               <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
               <div style="font-weight: 600; font-size: 1rem; color: var(--text);">No se encontraron tickets</div>
@@ -975,16 +1098,20 @@
           </a>
         </td>
         <td>${typeHtml}</td>
-        <td style="max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${iss.summary}">
+        <td style="max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${iss.summary}">
           ${iss.summary}
         </td>
         <td>${statusHtml}</td>
+        <td style="max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${iss.reporter || 'Sin Informador'}">
+          <span style="color: var(--text); font-weight: 500;">${iss.reporter || 'Sin Informador'}</span>
+        </td>
         <td>${orgsHtml}</td>
         <td style="color: var(--muted); font-size: 0.85rem;">${iss.assignee}</td>
         <td>${labelsHtml}</td>
       `;
       tbody.appendChild(tr);
     });
+    updateCommentPreview();
   }
 
   function onRowCheckboxChange(key, checked) {
@@ -998,6 +1125,7 @@
     document.getElementById("thSelectAll").checked = selectedKeys.size === currentIssues.length && currentIssues.length > 0;
     document.getElementById("selectionCounter").textContent = `(${currentIssues.length} encontrados, ${selectedKeys.size} seleccionados)`;
     updateExecuteButtonText();
+    updateCommentPreview();
   }
 
   function toggleSelectAll(selectAll) {
@@ -1017,6 +1145,7 @@
     document.getElementById("thSelectAll").checked = selectAll;
     document.getElementById("selectionCounter").textContent = `(${currentIssues.length} encontrados, ${selectedKeys.size} seleccionados)`;
     updateExecuteButtonText();
+    updateCommentPreview();
   }
 
   function filterTableLocally() {
@@ -1044,6 +1173,118 @@
     renderTable();
     updateExecuteButtonText();
     document.getElementById("executionPanel").style.display = "none";
+  }
+
+  function loadCommentTemplate(tplKey) {
+    if (!tplKey || !COMMENT_TEMPLATES[tplKey]) return;
+    const tpl = COMMENT_TEMPLATES[tplKey];
+
+    const radios = document.getElementsByName("commentVisibility");
+    radios.forEach(r => {
+      r.checked = (r.value === tpl.type);
+    });
+    onCommentVisibilityChange();
+
+    const textarea = document.getElementById("opCommentBody");
+    if (textarea) {
+      textarea.value = tpl.body;
+      updateCommentPreview();
+    }
+  }
+
+  function onCommentVisibilityChange() {
+    const isInternal = document.querySelector('input[name="commentVisibility"]:checked')?.value === 'internal';
+    const lblPublic = document.getElementById("lblCommentPublic");
+    const lblInternal = document.getElementById("lblCommentInternal");
+    const badge = document.getElementById("previewVisibilityBadge");
+
+    if (lblPublic && lblInternal) {
+      if (isInternal) {
+        lblInternal.style.borderColor = "var(--warn)";
+        lblInternal.style.background = "rgba(251, 191, 36, 0.15)";
+        lblPublic.style.borderColor = "rgba(255, 255, 255, 0.1)";
+        lblPublic.style.background = "rgba(0, 0, 0, 0.2)";
+      } else {
+        lblPublic.style.borderColor = "var(--accent)";
+        lblPublic.style.background = "rgba(14, 165, 233, 0.15)";
+        lblInternal.style.borderColor = "rgba(255, 255, 255, 0.1)";
+        lblInternal.style.background = "rgba(0, 0, 0, 0.2)";
+      }
+    }
+
+    if (badge) {
+      if (isInternal) {
+        badge.className = "status-badge";
+        badge.style.background = "rgba(251, 191, 36, 0.15)";
+        badge.style.color = "var(--warn)";
+        badge.style.borderColor = "rgba(251, 191, 36, 0.3)";
+        badge.textContent = "🔒 Nota Interna (Privada)";
+      } else {
+        badge.className = "status-badge in-progress";
+        badge.style.background = "";
+        badge.style.color = "";
+        badge.style.borderColor = "";
+        badge.textContent = "📢 A Cliente (Público)";
+      }
+    }
+    updateCommentPreview();
+  }
+
+  function insertCommentVariable(tag) {
+    const textarea = document.getElementById("opCommentBody");
+    if (!textarea) return;
+    const start = textarea.selectionStart || 0;
+    const end = textarea.selectionEnd || 0;
+    const text = textarea.value;
+    textarea.value = text.substring(0, start) + tag + text.substring(end);
+    textarea.focus();
+    textarea.selectionStart = textarea.selectionEnd = start + tag.length;
+    updateCommentPreview();
+  }
+
+  function updateCommentPreview() {
+    const previewContent = document.getElementById("commentPreviewContent");
+    const previewKey = document.getElementById("previewTicketKey");
+    if (!previewContent) return;
+
+    const raw = document.getElementById("opCommentBody")?.value || "";
+    if (!raw.trim()) {
+      previewContent.textContent = "(Escribe un mensaje para ver la vista previa en vivo)";
+      return;
+    }
+
+    let sampleTicket = null;
+    if (selectedKeys.size > 0) {
+      const firstKey = selectedKeys.values().next().value;
+      sampleTicket = currentIssues.find(i => i.key === firstKey);
+    } else if (currentIssues.length > 0) {
+      sampleTicket = currentIssues[0];
+    }
+
+    const ticketKey = sampleTicket ? sampleTicket.key : "MABC-5453";
+    const reporter = (sampleTicket && sampleTicket.reporter) ? sampleTicket.reporter : "Juan Pérez (Cliente)";
+    const summary = sampleTicket ? sampleTicket.summary : "Soporte y configuración de acceso VPN";
+    const myName = document.getElementById("opMyNameInput")?.value?.trim() || currentUserName || "Soporte TI";
+    const dateStr = document.getElementById("opDateInput")?.value || new Date().toLocaleDateString('es-CL');
+
+    if (previewKey) {
+      previewKey.textContent = sampleTicket ? `Ticket ${ticketKey}` : "Ejemplo";
+    }
+
+    const resolved = raw
+      .replace(/{informador}/g, reporter)
+      .replace(/{reporter}/g, reporter)
+      .replace(/{ticket}/g, ticketKey)
+      .replace(/{clave}/g, ticketKey)
+      .replace(/{key}/g, ticketKey)
+      .replace(/{fecha}/g, dateStr)
+      .replace(/{date}/g, dateStr)
+      .replace(/{mi_nombre}/g, myName)
+      .replace(/{agent_name}/g, myName)
+      .replace(/{resumen}/g, summary)
+      .replace(/{summary}/g, summary);
+
+    previewContent.textContent = resolved;
   }
 
   async function confirmAndExecute() {
@@ -1090,11 +1331,32 @@
         return;
       }
       params.body = cmt;
+      const isInternal = document.querySelector('input[name="commentVisibility"]:checked')?.value === 'internal';
+      params.is_internal = isInternal;
+      params.my_name = document.getElementById("opMyNameInput")?.value?.trim() || currentUserName;
+      params.date = document.getElementById("opDateInput")?.value || new Date().toLocaleDateString('es-CL');
+
+      const ticketContext = {};
+      currentIssues.forEach(iss => {
+        ticketContext[iss.key] = {
+          reporter: iss.reporter || "Estimado/a cliente",
+          summary: iss.summary || ""
+        };
+      });
+      params.ticket_context = ticketContext;
     }
 
-    const promptMsg = isDry
-      ? `¿Deseas iniciar la SIMULACIÓN (Dry-Run) sobre ${selectedKeys.size} tickets? No se guardará nada en Jira.`
-      : `⚠️ ATENCIÓN: Vas a aplicar cambios REALES en Jira sobre ${selectedKeys.size} tickets.\n\n¿Estás seguro de que deseas continuar?`;
+    let promptMsg = "";
+    if (op === "add_comment") {
+      const tipoStr = params.is_internal ? "INTERNO (Nota de Trabajo privada)" : "PÚBLICO A CLIENTE (notificará por portal/email)";
+      promptMsg = isDry
+        ? `¿Deseas iniciar la SIMULACIÓN (Dry-Run) del comentario ${tipoStr} sobre ${selectedKeys.size} tickets? No se guardará nada en Jira.`
+        : `⚠️ ATENCIÓN: Vas a publicar un comentario ${tipoStr} en Jira sobre ${selectedKeys.size} tickets.\n\n¿Estás seguro de que deseas continuar?`;
+    } else {
+      promptMsg = isDry
+        ? `¿Deseas iniciar la SIMULACIÓN (Dry-Run) sobre ${selectedKeys.size} tickets? No se guardará nada en Jira.`
+        : `⚠️ ATENCIÓN: Vas a aplicar cambios REALES en Jira sobre ${selectedKeys.size} tickets.\n\n¿Estás seguro de que deseas continuar?`;
+    }
 
     if (!confirm(promptMsg)) {
       return;

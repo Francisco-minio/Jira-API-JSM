@@ -5,6 +5,7 @@ Permite filtrar tickets con JQL o filtros estructurados y ejecutar cambios masiv
 """
 from __future__ import annotations
 
+from datetime import datetime
 import logging
 from typing import Any
 
@@ -156,6 +157,7 @@ def search_issues_for_bulk(
         "status",
         "project",
         "assignee",
+        "reporter",
         "created",
         "updated",
         "labels",
@@ -172,7 +174,7 @@ def search_issues_for_bulk(
             jql=jql,
             max_results=batch_size,
             next_page_token=next_token,
-            extra_fields=[ORG_FIELD, "labels", "issuetype"],
+            extra_fields=[ORG_FIELD, "labels", "issuetype", "reporter"],
         )
         batch = res.get("issues", [])
         for iss in batch:
@@ -193,6 +195,10 @@ def search_issues_for_bulk(
             issue_type_id = str(itype.get("id", ""))
             issue_type_icon = itype.get("iconUrl")
 
+            # Extraer informador
+            rep = f.get("reporter") or {}
+            reporter_name = rep.get("displayName") or rep.get("name") or rep.get("emailAddress") or "Sin Informador"
+
             # Extraer estado
             st = f.get("status")
             status_name = st.get("name") if (st and isinstance(st, dict)) else (st if st else "Sin Estado")
@@ -203,6 +209,7 @@ def search_issues_for_bulk(
                 "status": status_name,
                 "project": f.get("project", {}).get("name") or f.get("project", {}).get("key") or "",
                 "assignee": f.get("assignee", {}).get("displayName") if f.get("assignee") else "Sin Asignar",
+                "reporter": reporter_name,
                 "created": f.get("created"),
                 "updated": f.get("updated"),
                 "labels": f.get("labels") or [],
@@ -219,6 +226,49 @@ def search_issues_for_bulk(
             break
 
     return all_issues
+
+
+def _interpolate_comment(
+    raw_body: str,
+    issue_key: str,
+    params: dict[str, Any],
+    jira: JiraClient | None = None,
+) -> tuple[str, bool, str]:
+    """Interpola variables en el comentario y retorna (cuerpo_interpolado, es_interno, nombre_informador)."""
+    is_internal = bool(params.get("is_internal", False))
+    ticket_context = (params.get("ticket_context") or {}).get(issue_key, {})
+
+    reporter = ticket_context.get("reporter")
+    if not reporter and jira and ("{informador}" in raw_body or "{reporter}" in raw_body):
+        try:
+            iss_data = jira.session.get(f"{jira.base_url}/rest/api/3/issue/{issue_key}?fields=reporter", timeout=10)
+            if iss_data.ok:
+                rep_f = iss_data.json().get("fields", {}).get("reporter") or {}
+                reporter = rep_f.get("displayName") or rep_f.get("name")
+        except Exception:
+            pass
+    if not reporter:
+        reporter = "Estimado/a cliente"
+
+    date_str = str(params.get("date") or datetime.now().strftime("%d/%m/%Y")).strip()
+    my_name = str(params.get("my_name") or "Soporte TI").strip()
+    summary = str(ticket_context.get("summary") or "").strip()
+
+    interpolated = (
+        raw_body
+        .replace("{informador}", reporter)
+        .replace("{reporter}", reporter)
+        .replace("{ticket}", issue_key)
+        .replace("{clave}", issue_key)
+        .replace("{key}", issue_key)
+        .replace("{fecha}", date_str)
+        .replace("{date}", date_str)
+        .replace("{mi_nombre}", my_name)
+        .replace("{agent_name}", my_name)
+        .replace("{resumen}", summary)
+        .replace("{summary}", summary)
+    )
+    return interpolated, is_internal, reporter
 
 
 def apply_bulk_operation_single(
@@ -238,7 +288,7 @@ def apply_bulk_operation_single(
     - remove_label: { "label": str }
     - clear_labels: {}
     - set_assignee: { "account_id": str | None }
-    - add_comment: { "body": str }
+    - add_comment: { "body": str, "is_internal": bool, "my_name": str, "ticket_context": dict }
     - set_issue_type: { "issue_type_id": str, "issue_type_name": str }
     - transition_status: { "status_name": str, "transition_id": str | None }
     """
@@ -256,7 +306,11 @@ def apply_bulk_operation_single(
         elif operation == "remove_label":
             msg = f"[Simulación] Se quitará la etiqueta '{params.get('label')}' de {issue_key}"
         elif operation == "add_comment":
-            msg = f"[Simulación] Se añadirá un comentario a {issue_key}"
+            raw_body = str(params.get("body", "")).strip()
+            interpolated, is_internal, reporter = _interpolate_comment(raw_body, issue_key, params, jira)
+            tipo_lbl = "INTERNA (Privada)" if is_internal else "A CLIENTE (Pública)"
+            snippet = interpolated.replace("\n", " ")[:75]
+            msg = f"[Simulación] Se agregará nota {tipo_lbl} en {issue_key} ({reporter}): \"{snippet}...\""
         elif operation == "set_issue_type":
             type_label = params.get("issue_type_name") or params.get("issue_type_id")
             msg = f"[Simulación] Se cambiará el Tipo de Solicitud a '{type_label}' en {issue_key}"
@@ -349,28 +403,47 @@ def apply_bulk_operation_single(
             return {"key": issue_key, "success": False, "message": f"Error Jira {resp.status_code}: {resp.text}"}
 
         elif operation == "add_comment":
-            comment_text = str(params.get("body", "")).strip()
-            if not comment_text:
+            raw_body = str(params.get("body", "")).strip()
+            if not raw_body:
                 return {"key": issue_key, "success": False, "message": "Texto del comentario vacío."}
-            # En Jira Cloud API v3, los comentarios pueden usar ADF o formato de texto
-            comment_url = f"{jira.base_url}/rest/api/3/issue/{issue_key}/comment"
+
+            interpolated_body, is_internal, _ = _interpolate_comment(raw_body, issue_key, params, jira)
+
+            # Construir párrafos en ADF para preservar formato y saltos de línea correctamente
+            paragraphs = []
+            for line in interpolated_body.split("\n"):
+                line_clean = line.strip("\r")
+                if line_clean:
+                    paragraphs.append({
+                        "type": "paragraph",
+                        "content": [{"type": "text", "text": line_clean}]
+                    })
+                else:
+                    paragraphs.append({"type": "paragraph", "content": []})
+            if not paragraphs:
+                paragraphs = [{"type": "paragraph", "content": [{"type": "text", "text": interpolated_body}]}]
+
             payload = {
                 "body": {
                     "type": "doc",
                     "version": 1,
-                    "content": [
-                        {
-                            "type": "paragraph",
-                            "content": [
-                                {"type": "text", "text": comment_text}
-                            ]
+                    "content": paragraphs,
+                },
+                "properties": [
+                    {
+                        "key": "sd.public.comment",
+                        "value": {
+                            "internal": is_internal
                         }
-                    ]
-                }
+                    }
+                ]
             }
+
+            comment_url = f"{jira.base_url}/rest/api/3/issue/{issue_key}/comment"
             resp = jira.session.post(comment_url, json=payload, timeout=25)
             if resp.status_code in (200, 201):
-                return {"key": issue_key, "success": True, "message": "Comentario añadido con éxito."}
+                tipo_lbl = "interno (nota privada)" if is_internal else "a cliente (público)"
+                return {"key": issue_key, "success": True, "message": f"Comentario ({tipo_lbl}) añadido con éxito."}
             return {"key": issue_key, "success": False, "message": f"Error Jira {resp.status_code}: {resp.text}"}
 
         elif operation == "set_issue_type":
