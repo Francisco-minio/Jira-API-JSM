@@ -16,16 +16,19 @@ logger = logging.getLogger(__name__)
 settings = get_settings()
 
 ORG_FIELD = settings.jira_organization_field_id or "customfield_10002"
+CLIENT_FIELD = "customfield_10495"
 
 
 def get_bulk_metadata(jira: JiraClient) -> dict[str, Any]:
-    """Obtiene metadatos útiles para la interfaz de filtros: proyectos, estados, organizaciones y tipos de solicitud."""
+    """Obtiene metadatos útiles para la interfaz de filtros: proyectos, estados, organizaciones, tipos de solicitud y clientes."""
     metadata: dict[str, Any] = {
         "projects": [],
         "statuses": [],
         "organizations": [],
         "issue_types": [],
+        "clients": [],
         "org_field": ORG_FIELD,
+        "client_field": CLIENT_FIELD,
     }
 
     # 1. Proyectos
@@ -101,6 +104,26 @@ def get_bulk_metadata(jira: JiraClient) -> dict[str, Any]:
     except Exception as e:
         logger.warning(f"Error al obtener tipos de incidencia de Jira: {e}")
 
+    # 5. Clientes únicos conocidos (customfield_10495 + Organizaciones)
+    try:
+        seen_clients = set()
+        for o in metadata.get("organizations", []):
+            oname = (o.get("name") or "").strip()
+            if oname:
+                seen_clients.add(oname)
+        recent = jira.search_issues(
+            jql=f"{CLIENT_FIELD} is not empty ORDER BY updated DESC",
+            max_results=100,
+            extra_fields=[CLIENT_FIELD],
+        )
+        for iss in recent.get("issues", []):
+            c_val = iss.get("fields", {}).get(CLIENT_FIELD)
+            if c_val and isinstance(c_val, str) and c_val.strip():
+                seen_clients.add(c_val.strip())
+        metadata["clients"] = sorted(seen_clients)
+    except Exception as e:
+        logger.warning(f"Error al obtener lista de clientes de Jira: {e}")
+
     return metadata
 
 
@@ -112,6 +135,7 @@ def build_jql_from_filters(
     search_text: str | None = None,
     custom_jql: str | None = None,
     issue_type: str | None = None,
+    client: str | None = None,
 ) -> str:
     """Construye un JQL a partir de filtros simples o devuelve el JQL personalizado."""
     if custom_jql and custom_jql.strip():
@@ -134,8 +158,20 @@ def build_jql_from_filters(
             clauses.append(f"issuetype = {it}")
         else:
             clauses.append(f'issuetype = "{it}"')
+    if client and client.strip():
+        cl = client.strip()
+        if cl.upper() == "EMPTY" or cl.lower() in ("sin cliente", "client is empty", f"{CLIENT_FIELD} is empty"):
+            clauses.append(f"{CLIENT_FIELD} is EMPTY")
+        elif cl.upper() == "NOT_EMPTY" or cl.lower() in ("con cliente", "client is not empty"):
+            clauses.append(f"{CLIENT_FIELD} is not EMPTY")
+        else:
+            clauses.append(f'{CLIENT_FIELD} ~ "{cl}"')
     if organization and organization.strip():
-        clauses.append(f'Organizations = "{organization.strip()}"')
+        org = organization.strip()
+        if org.upper() == "EMPTY" or org.lower() in ("sin organizacion", "sin organización", "organizations is empty"):
+            clauses.append("Organizations is EMPTY")
+        else:
+            clauses.append(f'Organizations = "{org}"')
     if label and label.strip():
         clauses.append(f'labels = "{label.strip()}"')
     if search_text and search_text.strip():
@@ -162,6 +198,7 @@ def search_issues_for_bulk(
         "updated",
         "labels",
         "issuetype",
+        CLIENT_FIELD,
         ORG_FIELD,
     ]
 
@@ -174,7 +211,7 @@ def search_issues_for_bulk(
             jql=jql,
             max_results=batch_size,
             next_page_token=next_token,
-            extra_fields=[ORG_FIELD, "labels", "issuetype", "reporter"],
+            extra_fields=[ORG_FIELD, CLIENT_FIELD, "labels", "issuetype", "reporter"],
         )
         batch = res.get("issues", [])
         for iss in batch:
@@ -199,6 +236,10 @@ def search_issues_for_bulk(
             rep = f.get("reporter") or {}
             reporter_name = rep.get("displayName") or rep.get("name") or rep.get("emailAddress") or "Sin Informador"
 
+            # Extraer cliente (customfield_10495)
+            c_val = f.get(CLIENT_FIELD)
+            client_name = str(c_val).strip() if (c_val and isinstance(c_val, str)) else ("" if not c_val else str(c_val))
+
             # Extraer estado
             st = f.get("status")
             status_name = st.get("name") if (st and isinstance(st, dict)) else (st if st else "Sin Estado")
@@ -210,6 +251,7 @@ def search_issues_for_bulk(
                 "project": f.get("project", {}).get("name") or f.get("project", {}).get("key") or "",
                 "assignee": f.get("assignee", {}).get("displayName") if f.get("assignee") else "Sin Asignar",
                 "reporter": reporter_name,
+                "client": client_name,
                 "created": f.get("created"),
                 "updated": f.get("updated"),
                 "labels": f.get("labels") or [],
@@ -253,6 +295,7 @@ def _interpolate_comment(
     date_str = str(params.get("date") or datetime.now().strftime("%d/%m/%Y")).strip()
     my_name = str(params.get("my_name") or "Soporte TI").strip()
     summary = str(ticket_context.get("summary") or "").strip()
+    client_name = str(ticket_context.get("client") or "").strip()
 
     interpolated = (
         raw_body
@@ -261,6 +304,8 @@ def _interpolate_comment(
         .replace("{ticket}", issue_key)
         .replace("{clave}", issue_key)
         .replace("{key}", issue_key)
+        .replace("{cliente}", client_name)
+        .replace("{client}", client_name)
         .replace("{fecha}", date_str)
         .replace("{date}", date_str)
         .replace("{mi_nombre}", my_name)
@@ -284,6 +329,8 @@ def apply_bulk_operation_single(
     - remove_org: { "org_id": int | str, "org_name": str }
     - add_org: { "org_id": int }
     - clear_orgs: {}
+    - set_client: { "client_name": str }
+    - clear_client: {}
     - add_label: { "label": str }
     - remove_label: { "label": str }
     - clear_labels: {}
@@ -301,6 +348,10 @@ def apply_bulk_operation_single(
             msg = f"[Simulación] Se agregará la organización {params.get('org_id')} a {issue_key}"
         elif operation == "clear_orgs":
             msg = f"[Simulación] Se vaciará el campo Organización de {issue_key}"
+        elif operation == "set_client":
+            msg = f"[Simulación] Se cambiará el campo Cliente a '{params.get('client_name')}' en {issue_key}"
+        elif operation == "clear_client":
+            msg = f"[Simulación] Se vaciará el campo Cliente (customfield_10495) en {issue_key}"
         elif operation == "add_label":
             msg = f"[Simulación] Se añadirá la etiqueta '{params.get('label')}' a {issue_key}"
         elif operation == "remove_label":
@@ -360,6 +411,23 @@ def apply_bulk_operation_single(
             resp = jira.session.put(url, json=payload, timeout=25)
             if resp.status_code in (200, 204):
                 return {"key": issue_key, "success": True, "message": "Campo Organización vaciado correctamente."}
+            return {"key": issue_key, "success": False, "message": f"Error Jira {resp.status_code}: {resp.text}"}
+
+        elif operation == "set_client":
+            client_name = str(params.get("client_name", "")).strip()
+            if not client_name:
+                return {"key": issue_key, "success": False, "message": "Nombre de cliente vacío no permitido."}
+            payload = {"fields": {CLIENT_FIELD: client_name}}
+            resp = jira.session.put(url, json=payload, timeout=25)
+            if resp.status_code in (200, 204):
+                return {"key": issue_key, "success": True, "message": f"Cliente actualizado a '{client_name}' con éxito."}
+            return {"key": issue_key, "success": False, "message": f"Error Jira {resp.status_code}: {resp.text}"}
+
+        elif operation == "clear_client":
+            payload = {"fields": {CLIENT_FIELD: None}}
+            resp = jira.session.put(url, json=payload, timeout=25)
+            if resp.status_code in (200, 204):
+                return {"key": issue_key, "success": True, "message": "Campo Cliente vaciado correctamente."}
             return {"key": issue_key, "success": False, "message": f"Error Jira {resp.status_code}: {resp.text}"}
 
         elif operation == "add_label":

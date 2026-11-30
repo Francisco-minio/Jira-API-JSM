@@ -39,6 +39,7 @@ class BulkFilterRequest(BaseModel):
     project: str | None = None
     status: str | None = None
     issue_type: str | None = None
+    client: str | None = None
     organization: str | None = None
     label: str | None = None
     search_text: str | None = None
@@ -82,6 +83,7 @@ def preview_issues(
             search_text=payload.search_text,
             custom_jql=payload.custom_jql,
             issue_type=payload.issue_type,
+            client=payload.client,
         )
         issues = search_issues_for_bulk(jira, jql=jql, limit=payload.limit)
         return {

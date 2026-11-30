@@ -451,32 +451,36 @@
               <option value="EMPTY">⚠️ [Sin Estado / Status Vacío]</option>
             </select>
           </div>
-        </div>
-
-        <div class="field-group">
           <div class="field">
             <label for="filterIssueType">Tipo de Solicitud (Issue Type)</label>
             <select id="filterIssueType">
               <option value="">Todos los tipos</option>
             </select>
           </div>
-          <div class="field">
-            <label for="filterOrg">Organización (JSM)</label>
-            <select id="filterOrg">
-              <option value="">Cualquier organización</option>
-            </select>
-          </div>
         </div>
 
         <div class="field-group">
           <div class="field">
+            <label for="filterClient">Cliente (customfield_10495)</label>
+            <input type="text" id="filterClient" list="clientsDatalist" placeholder="Escribe o selecciona cliente (o 'EMPTY')...">
+            <datalist id="clientsDatalist"></datalist>
+          </div>
+          <div class="field">
+            <label for="filterOrg">Organización (JSM)</label>
+            <select id="filterOrg">
+              <option value="">Cualquier organización</option>
+              <option value="EMPTY">⚠️ [Sin Organización / Campo Vacío]</option>
+            </select>
+          </div>
+          <div class="field">
             <label for="filterLabel">Etiqueta (Label)</label>
             <input type="text" id="filterLabel" placeholder="Ej: soporte, urgente">
           </div>
-          <div class="field">
-            <label for="filterText">Buscar por Texto / Resumen</label>
-            <input type="text" id="filterText" placeholder="Palabras clave en el título o descripción...">
-          </div>
+        </div>
+
+        <div class="field" style="margin-bottom: 20px;">
+          <label for="filterText">Buscar por Texto / Resumen</label>
+          <input type="text" id="filterText" placeholder="Palabras clave en el título o descripción...">
         </div>
       </div>
 
@@ -488,13 +492,13 @@
         </div>
         <div class="jql-helper">Consultas frecuentes de ejemplo:</div>
         <div class="jql-tags">
-          <span class="jql-tag" onclick="setJqlExample('status is EMPTY')">⚠️ status is EMPTY (Sin estado)</span>
+          <span class="jql-tag" onclick="setJqlExample('cf[10495] ~ \"Poseidonos\"')">Cliente = "Poseidonos"</span>
+          <span class="jql-tag" onclick="setJqlExample('cf[10495] is EMPTY')">⚠️ Sin Cliente (cf[10495] is empty)</span>
+          <span class="jql-tag" onclick="setJqlExample('cf[10495] is not empty AND Organizations is empty')">Con Cliente pero Sin Organización</span>
+          <span class="jql-tag" onclick="setJqlExample('status is EMPTY')">⚠️ Sin estado (status is empty)</span>
           <span class="jql-tag" onclick="setJqlExample('issuetype = \"Asistencia Soporte TI\"')">Asistencia Soporte TI (10146)</span>
-          <span class="jql-tag" onclick="setJqlExample('status is EMPTY OR issuetype = 10146')">Sin estado O Asistencia Soporte TI</span>
           <span class="jql-tag" onclick="setJqlExample('Organizations = \"MaqSur\"')">Organizations = "MaqSur"</span>
           <span class="jql-tag" onclick="setJqlExample('project = MABC AND Organizations is not empty')">MABC con Organización</span>
-          <span class="jql-tag" onclick="setJqlExample('project = MABC AND status in (\"En Curso\", \"En Progreso\")')">MABC en progreso</span>
-          <span class="jql-tag" onclick="setJqlExample('labels is not empty')">Tickets con etiquetas</span>
         </div>
       </div>
 
@@ -533,6 +537,10 @@
           </optgroup>
           <optgroup label="Flujo y Estado">
             <option value="transition_status">Cambiar Estado (Transición de Flujo)</option>
+          </optgroup>
+          <optgroup label="Cliente (customfield_10495)">
+            <option value="set_client">Asignar / Cambiar Cliente</option>
+            <option value="clear_client">Vaciar campo Cliente (dejar sin cliente)</option>
           </optgroup>
           <optgroup label="Organizaciones (JSM)">
             <option value="remove_org">Remover Organización específica</option>
@@ -619,7 +627,8 @@
             <th style="width: 150px;">Tipo</th>
             <th>Resumen</th>
             <th style="width: 130px;">Estado</th>
-            <th style="width: 150px;">Informador</th>
+            <th style="width: 140px;">Informador</th>
+            <th style="width: 140px;">Cliente</th>
             <th style="width: 140px;">Organización</th>
             <th style="width: 130px;">Asignado</th>
             <th style="width: 100px;">Etiquetas</th>
@@ -627,7 +636,7 @@
         </thead>
         <tbody id="ticketsTableBody">
           <tr>
-            <td colspan="9">
+            <td colspan="10">
               <div class="empty-state">
                 <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
                 <div style="font-weight: 600; font-size: 1rem; color: var(--text);">No hay tickets cargados</div>
@@ -778,6 +787,16 @@ Registrado por: {mi_nombre}`
       opt.textContent = o.name;
       selOrg.appendChild(opt);
     });
+
+    const dlClients = document.getElementById("clientsDatalist");
+    if (dlClients && metadata.clients) {
+      dlClients.innerHTML = "";
+      metadata.clients.forEach(c => {
+        const opt = document.createElement("option");
+        opt.value = c;
+        dlClients.appendChild(opt);
+      });
+    }
   }
 
   function setSearchMode(mode) {
@@ -826,6 +845,23 @@ Registrado por: {mi_nombre}`
         </div>
       `;
       container.appendChild(fieldDiv);
+    } else if (op === "set_client") {
+      const fieldDiv = document.createElement("div");
+      fieldDiv.className = "field";
+      fieldDiv.innerHTML = `
+        <label for="opClientInput">Nombre del Cliente a Asignar (customfield_10495)</label>
+        <input type="text" id="opClientInput" list="clientsDatalist" placeholder="Escribe o selecciona cliente...">
+        <div style="font-size: 0.78rem; color: var(--muted); margin-top: 4px;">
+          Se asignará o actualizará este cliente en todos los tickets seleccionados (referencia interna).
+        </div>
+      `;
+      container.appendChild(fieldDiv);
+    } else if (op === "clear_client") {
+      container.innerHTML = `
+        <div style="padding: 12px; border-radius: 10px; background: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.25); color: #fca5a5; font-size: 0.85rem;">
+          ⚠️ <strong>Atención:</strong> Esta acción vaciará el campo Cliente (customfield_10495) en todos los tickets seleccionados dejándolo en blanco.
+        </div>
+      `;
     } else if (op === "remove_org" || op === "add_org") {
       const fieldDiv = document.createElement("div");
       fieldDiv.className = "field";
@@ -921,6 +957,7 @@ Registrado por: {mi_nombre}`
           <label style="margin-bottom: 4px;">Insertar Variables en el Cursor:</label>
           <div class="jql-tags" style="margin-top: 0;">
             <button type="button" class="jql-tag" onclick="insertCommentVariable('{informador}')" title="Nombre o email del informador/cliente">👤 + {informador}</button>
+            <button type="button" class="jql-tag" onclick="insertCommentVariable('{cliente}')" title="Nombre del cliente (customfield_10495)">🏢 + {cliente}</button>
             <button type="button" class="jql-tag" onclick="insertCommentVariable('{ticket}')" title="Clave del ticket (Ej: MABC-1234)">🎫 + {ticket}</button>
             <button type="button" class="jql-tag" onclick="insertCommentVariable('{fecha}')" title="Fecha actual (Ej: 27/11/2026)">📅 + {fecha}</button>
             <button type="button" class="jql-tag" onclick="insertCommentVariable('{mi_nombre}')" title="Tu nombre o firma definida">✍️ + {mi_nombre}</button>
@@ -995,6 +1032,7 @@ Registrado por: {mi_nombre}`
       payload.project = document.getElementById("filterProject").value || null;
       payload.status = document.getElementById("filterStatus").value || null;
       payload.issue_type = document.getElementById("filterIssueType")?.value || null;
+      payload.client = document.getElementById("filterClient")?.value || null;
       payload.organization = document.getElementById("filterOrg").value || null;
       payload.label = document.getElementById("filterLabel").value || null;
       payload.search_text = document.getElementById("filterText").value || null;
@@ -1045,7 +1083,7 @@ Registrado por: {mi_nombre}`
     if (currentIssues.length === 0) {
       tbody.innerHTML = `
         <tr>
-          <td colspan="9">
+          <td colspan="10">
             <div class="empty-state">
               <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
               <div style="font-weight: 600; font-size: 1rem; color: var(--text);">No se encontraron tickets</div>
@@ -1079,6 +1117,10 @@ Registrado por: {mi_nombre}`
         ? `<span class="status-badge" style="background: rgba(239, 68, 68, 0.15); color: #f87171; border-color: rgba(239, 68, 68, 0.3);">⚠️ Sin Estado</span>`
         : `<span class="status-badge">${iss.status}</span>`;
 
+      const clientHtml = iss.client
+        ? `<span class="org-tag" style="background: rgba(14, 165, 233, 0.15); color: #38bdf8; border: 1px solid rgba(14, 165, 233, 0.3); font-weight: 600;">${iss.client}</span>`
+        : '<span style="color: var(--muted); font-size: 0.8rem;">-</span>';
+
       const orgsHtml = (iss.organizations && iss.organizations.length > 0)
         ? iss.organizations.map(o => `<span class="org-tag">${o}</span>`).join(" ")
         : '<span style="color: var(--muted); font-size: 0.8rem;">Ninguna</span>';
@@ -1104,6 +1146,9 @@ Registrado por: {mi_nombre}`
         <td>${statusHtml}</td>
         <td style="max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${iss.reporter || 'Sin Informador'}">
           <span style="color: var(--text); font-weight: 500;">${iss.reporter || 'Sin Informador'}</span>
+        </td>
+        <td style="max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${iss.client || 'Sin Cliente'}">
+          ${clientHtml}
         </td>
         <td>${orgsHtml}</td>
         <td style="color: var(--muted); font-size: 0.85rem;">${iss.assignee}</td>
@@ -1161,6 +1206,7 @@ Registrado por: {mi_nombre}`
     document.getElementById("filterProject").value = "";
     document.getElementById("filterStatus").value = "";
     if (document.getElementById("filterIssueType")) document.getElementById("filterIssueType").value = "";
+    if (document.getElementById("filterClient")) document.getElementById("filterClient").value = "";
     document.getElementById("filterOrg").value = "";
     document.getElementById("filterLabel").value = "";
     document.getElementById("filterText").value = "";
@@ -1264,6 +1310,7 @@ Registrado por: {mi_nombre}`
     const ticketKey = sampleTicket ? sampleTicket.key : "MABC-5453";
     const reporter = (sampleTicket && sampleTicket.reporter) ? sampleTicket.reporter : "Juan Pérez (Cliente)";
     const summary = sampleTicket ? sampleTicket.summary : "Soporte y configuración de acceso VPN";
+    const client = (sampleTicket && sampleTicket.client) ? sampleTicket.client : "Poseidonos";
     const myName = document.getElementById("opMyNameInput")?.value?.trim() || currentUserName || "Soporte TI";
     const dateStr = document.getElementById("opDateInput")?.value || new Date().toLocaleDateString('es-CL');
 
@@ -1277,6 +1324,8 @@ Registrado por: {mi_nombre}`
       .replace(/{ticket}/g, ticketKey)
       .replace(/{clave}/g, ticketKey)
       .replace(/{key}/g, ticketKey)
+      .replace(/{cliente}/g, client)
+      .replace(/{client}/g, client)
       .replace(/{fecha}/g, dateStr)
       .replace(/{date}/g, dateStr)
       .replace(/{mi_nombre}/g, myName)
@@ -1313,6 +1362,15 @@ Registrado por: {mi_nombre}`
         return;
       }
       params.status_name = sel.value;
+    } else if (op === "set_client") {
+      const cInput = document.getElementById("opClientInput")?.value?.trim();
+      if (!cInput) {
+        alert("Por favor ingresa o selecciona el nombre del cliente.");
+        return;
+      }
+      params.client_name = cInput;
+    } else if (op === "clear_client") {
+      // no params needed
     } else if (op === "remove_org" || op === "add_org") {
       const sel = document.getElementById("opOrgSelect");
       params.org_id = sel.value;
@@ -1340,7 +1398,8 @@ Registrado por: {mi_nombre}`
       currentIssues.forEach(iss => {
         ticketContext[iss.key] = {
           reporter: iss.reporter || "Estimado/a cliente",
-          summary: iss.summary || ""
+          summary: iss.summary || "",
+          client: iss.client || ""
         };
       });
       params.ticket_context = ticketContext;
