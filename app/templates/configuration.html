@@ -319,11 +319,50 @@
           </div>
         </div>
 
+        <!-- Agente de IA (Google Gemini) -->
+        <div class="panel config-card">
+          <div>
+            <h3>
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L14.8 9.2L22 12L14.8 14.8L12 22L9.2 14.8L2 12L9.2 9.2L12 2Z"></path></svg>
+              Agente de IA (Google Gemini)
+            </h3>
+            <p class="card-subtitle">Credenciales para el asistente inteligente de análisis de Helpdesk, SLA, horas y tickets.</p>
+          </div>
+
+          <div class="form-group">
+            <label for="geminiApiKey">Gemini API Key</label>
+            <div class="input-wrapper">
+              <input type="password" id="geminiApiKey" name="gemini_api_key" value="{{ settings.gemini_api_key }}" placeholder="AIzaSy...">
+              <button type="button" class="eye-btn" onclick="togglePasswordVisibility('geminiApiKey', 'eyeIconGemini')" title="Mostrar/Ocultar API Key">
+                <svg id="eyeIconGemini" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+              </button>
+            </div>
+            <span style="font-size: 0.78rem; color: var(--muted);">
+              Puedes obtener tu clave en <a href="https://aistudio.google.com/apikey" target="_blank" style="color: var(--accent);">Google AI Studio</a>.
+            </span>
+          </div>
+
+          <div class="form-group">
+            <label for="geminiModel">Modelo Gemini</label>
+            <select id="geminiModel" name="gemini_model" style="background: rgba(15, 23, 42, 0.75); border: 1px solid var(--panel-border); border-radius: 10px; padding: 11px 14px; color: var(--text); font-size: 0.95rem;">
+              <option value="gemini-3.5-flash-lite" {% if settings.gemini_model == 'gemini-3.5-flash-lite' or settings.gemini_model in ('gemini-2.0-flash', 'gemini-2.5-flash', 'gemini-2.5-pro') %}selected{% endif %}>gemini-3.5-flash-lite (Recomendado · Rápido y alta disponibilidad)</option>
+              <option value="gemini-3.8-flash" {% if settings.gemini_model == 'gemini-3.8-flash' %}selected{% endif %}>gemini-3.8-flash (Última generación)</option>
+              <option value="gemini-3.7-flash" {% if settings.gemini_model == 'gemini-3.7-flash' %}selected{% endif %}>gemini-3.7-flash</option>
+              <option value="gemini-3.6-flash" {% if settings.gemini_model == 'gemini-3.6-flash' %}selected{% endif %}>gemini-3.6-flash</option>
+              <option value="gemini-3.5-flash" {% if settings.gemini_model == 'gemini-3.5-flash' %}selected{% endif %}>gemini-3.5-flash</option>
+              <option value="gemini-3.1-flash-lite" {% if settings.gemini_model == 'gemini-3.1-flash-lite' %}selected{% endif %}>gemini-3.1-flash-lite</option>
+            </select>
+          </div>
+        </div>
+
       </div>
 
       <div class="button-group">
         <button type="button" id="testConnBtn" class="test-btn" onclick="testJiraConnection()">
           Probar Conexión Jira
+        </button>
+        <button type="button" id="testGeminiBtn" class="test-btn" onclick="testGeminiConnection()">
+          Probar Gemini IA
         </button>
         <button type="button" id="testTelegramBtn" class="test-btn" onclick="testTelegramConnection()">
           Probar Telegram
@@ -385,8 +424,42 @@
         smtp_user: document.getElementById('smtpUser').value,
         smtp_password: document.getElementById('smtpPassword').value,
         email_from: document.getElementById('emailFrom').value,
-        email_to: document.getElementById('emailTo').value
+        email_to: document.getElementById('emailTo').value,
+        gemini_api_key: document.getElementById('geminiApiKey').value,
+        gemini_model: document.getElementById('geminiModel').value
       };
+    }
+
+    async function testGeminiConnection() {
+      const btn = document.getElementById('testGeminiBtn');
+      const origText = btn.textContent;
+      btn.disabled = true;
+      btn.innerHTML = '<span class="loader"></span>Probando...';
+      showNotice('Comprobando conexión con Google Gemini API...', 'info');
+
+      try {
+        const payload = {
+          gemini_api_key: document.getElementById('geminiApiKey').value,
+          gemini_model: document.getElementById('geminiModel').value
+        };
+        const response = await fetch('/api/settings/test-gemini', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const result = await response.json();
+
+        if (response.ok && result.status === 'ok') {
+          showNotice(`<strong>¡Conexión con Gemini Exitosa!</strong> Modelo <code>${result.model}</code> respondió correctamente: "${result.reply}"`, 'success');
+        } else {
+          showNotice(`<strong>Error de Gemini:</strong> ${result.detail || 'Verifica tu API Key y modelo.'}`, 'error');
+        }
+      } catch (err) {
+        showNotice(`<strong>Error:</strong> No se pudo contactar al servidor local.`, 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = origText;
+      }
     }
 
     async function testJiraConnection() {

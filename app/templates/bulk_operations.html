@@ -205,6 +205,34 @@
     border-bottom: 2px solid var(--panel-border);
   }
 
+  th.sortable-th {
+    cursor: pointer;
+    user-select: none;
+    white-space: nowrap;
+    transition: color 0.15s ease, background 0.15s ease;
+  }
+
+  th.sortable-th:hover {
+    color: #fff;
+    background: rgba(30, 41, 59, 0.98);
+  }
+
+  th.sortable-th.sort-active {
+    color: var(--accent);
+  }
+
+  th.sortable-th .sort-indicator {
+    display: inline-block;
+    margin-left: 5px;
+    font-size: 0.72rem;
+    opacity: 0.45;
+  }
+
+  th.sortable-th.sort-active .sort-indicator {
+    opacity: 1;
+    color: var(--accent);
+  }
+
   td {
     padding: 12px 16px;
     border-bottom: 1px solid rgba(255, 255, 255, 0.04);
@@ -494,6 +522,11 @@
         <div class="jql-tags">
           <span class="jql-tag" onclick="setJqlExample('cf[10495] ~ \"Poseidonos\"')">Cliente = "Poseidonos"</span>
           <span class="jql-tag" onclick="setJqlExample('cf[10495] is EMPTY')">⚠️ Sin Cliente (cf[10495] is empty)</span>
+          <span class="jql-tag" onclick="setJqlExample('status = \"Aprobación Ticket\"')">✅ En Aprobación Ticket</span>
+          <span class="jql-tag" onclick="setJqlExample('status = \"Aprobación Interna\"')">🔐 En Aprobación Interna</span>
+          <span class="jql-tag" onclick="setJqlExample('Approvals = myPending()')">👤 Mis Aprobaciones Pendientes</span>
+          <span class="jql-tag" onclick="setJqlExample('timespent is EMPTY')">⏱️ Sin Horas Registradas (0h)</span>
+          <span class="jql-tag" onclick="setJqlExample('status = \"Cerrado\" AND timespent is EMPTY')">⚠️ Cerrados sin Horas (0h)</span>
           <span class="jql-tag" onclick="setJqlExample('cf[10495] is not empty AND Organizations is empty')">Con Cliente pero Sin Organización</span>
           <span class="jql-tag" onclick="setJqlExample('status is EMPTY')">⚠️ Sin estado (status is empty)</span>
           <span class="jql-tag" onclick="setJqlExample('issuetype = \"Asistencia Soporte TI\"')">Asistencia Soporte TI (10146)</span>
@@ -532,6 +565,13 @@
       <div class="field" style="margin-bottom: 18px;">
         <label for="operationSelect">Tipo de Operación</label>
         <select id="operationSelect" onchange="renderOperationParams()">
+          <optgroup label="Aprobaciones (JSM)">
+            <option value="approve_ticket">✅ Aprobar / Rechazar Tickets (Aprobación JSM)</option>
+          </optgroup>
+          <optgroup label="Tiempo y Horas (Worklog / Estimación)">
+            <option value="add_worklog">⏱️ Registrar Tiempo Trabajado (Worklog)</option>
+            <option value="set_original_estimate">📏 Asignar Tiempo Estimado Original</option>
+          </optgroup>
           <optgroup label="Tipo de Solicitud (Issue Type)">
             <option value="set_issue_type" selected>Cambiar / Asignar Tipo de Solicitud (Issue Type)</option>
           </optgroup>
@@ -623,20 +663,21 @@
             <th style="width: 44px; text-align: center;">
               <input type="checkbox" id="thSelectAll" onchange="toggleSelectAll(this.checked)">
             </th>
-            <th style="width: 110px;">Clave</th>
-            <th style="width: 150px;">Tipo</th>
-            <th>Resumen</th>
-            <th style="width: 130px;">Estado</th>
-            <th style="width: 140px;">Informador</th>
-            <th style="width: 140px;">Cliente</th>
-            <th style="width: 140px;">Organización</th>
-            <th style="width: 130px;">Asignado</th>
-            <th style="width: 100px;">Etiquetas</th>
+            <th class="sortable-th" data-sort="key" style="width: 115px;" onclick="sortTicketsBy('key')" title="Ordenar por Clave">Clave<span class="sort-indicator">⇅</span></th>
+            <th class="sortable-th" data-sort="issue_type" style="width: 150px;" onclick="sortTicketsBy('issue_type')" title="Ordenar por Tipo">Tipo<span class="sort-indicator">⇅</span></th>
+            <th class="sortable-th" data-sort="summary" onclick="sortTicketsBy('summary')" title="Ordenar por Resumen">Resumen<span class="sort-indicator">⇅</span></th>
+            <th class="sortable-th" data-sort="status" style="width: 135px;" onclick="sortTicketsBy('status')" title="Ordenar por Estado">Estado<span class="sort-indicator">⇅</span></th>
+            <th class="sortable-th" data-sort="reporter" style="width: 145px;" onclick="sortTicketsBy('reporter')" title="Ordenar por Informador">Informador<span class="sort-indicator">⇅</span></th>
+            <th class="sortable-th" data-sort="client" style="width: 145px;" onclick="sortTicketsBy('client')" title="Ordenar por Cliente">Cliente<span class="sort-indicator">⇅</span></th>
+            <th class="sortable-th" data-sort="organizations" style="width: 145px;" onclick="sortTicketsBy('organizations')" title="Ordenar por Organización">Organización<span class="sort-indicator">⇅</span></th>
+            <th class="sortable-th" data-sort="assignee" style="width: 135px;" onclick="sortTicketsBy('assignee')" title="Ordenar por Asignado">Asignado<span class="sort-indicator">⇅</span></th>
+            <th class="sortable-th" data-sort="time_spent_seconds" style="width: 100px;" onclick="sortTicketsBy('time_spent_seconds')" title="Ordenar por Tiempo registrado">Tiempo<span class="sort-indicator">⇅</span></th>
+            <th class="sortable-th" data-sort="labels" style="width: 105px;" onclick="sortTicketsBy('labels')" title="Ordenar por Etiquetas">Etiquetas<span class="sort-indicator">⇅</span></th>
           </tr>
         </thead>
         <tbody id="ticketsTableBody">
           <tr>
-            <td colspan="10">
+            <td colspan="11">
               <div class="empty-state">
                 <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
                 <div style="font-weight: 600; font-size: 1rem; color: var(--text);">No hay tickets cargados</div>
@@ -894,6 +935,107 @@ Registrado por: {mi_nombre}`
           ℹ️ Esta acción cambiará el responsable de los tickets seleccionados a <strong>Sin Asignar</strong>.
         </div>
       `;
+    } else if (op === "add_worklog") {
+      const nowLocal = new Date();
+      const pad = n => String(n).padStart(2, '0');
+      const localIso = `${nowLocal.getFullYear()}-${pad(nowLocal.getMonth()+1)}-${pad(nowLocal.getDate())}T${pad(nowLocal.getHours())}:${pad(nowLocal.getMinutes())}`;
+      container.innerHTML = `
+        <div class="field" style="margin-bottom: 12px;">
+          <label for="opWorklogDuration">Tiempo a Registrar por Ticket (ej: 30m, 1h, 1h 30m o 1.5)</label>
+          <input type="text" id="opWorklogDuration" value="30m" placeholder="Ej: 30m, 1h, 1h 30m, 2h">
+          <div class="jql-tags" style="margin-top: 6px;">
+            <button type="button" class="jql-tag" onclick="document.getElementById('opWorklogDuration').value='15m'">15m</button>
+            <button type="button" class="jql-tag" onclick="document.getElementById('opWorklogDuration').value='30m'">30m</button>
+            <button type="button" class="jql-tag" onclick="document.getElementById('opWorklogDuration').value='45m'">45m</button>
+            <button type="button" class="jql-tag" onclick="document.getElementById('opWorklogDuration').value='1h'">1h</button>
+            <button type="button" class="jql-tag" onclick="document.getElementById('opWorklogDuration').value='1h 30m'">1h 30m</button>
+            <button type="button" class="jql-tag" onclick="document.getElementById('opWorklogDuration').value='2h'">2h</button>
+            <button type="button" class="jql-tag" onclick="document.getElementById('opWorklogDuration').value='4h'">4h</button>
+          </div>
+        </div>
+
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px;">
+          <div class="field">
+            <label for="opWorklogStartedMode">Fecha del Registro (Started)</label>
+            <select id="opWorklogStartedMode" onchange="toggleWorklogCustomDate()">
+              <option value="now" selected>🕒 Fecha y hora actual</option>
+              <option value="ticket_created">📅 Fecha de creación de cada ticket</option>
+              <option value="custom">🗓️ Fecha y hora específica...</option>
+            </select>
+          </div>
+          <div class="field" id="opWorklogCustomDateWrap" style="display: none;">
+            <label for="opWorklogCustomDate">Fecha/Hora personalizada</label>
+            <input type="datetime-local" id="opWorklogCustomDate" value="${localIso}">
+          </div>
+        </div>
+
+        <div class="field" style="margin-bottom: 12px;">
+          <label for="opWorklogComment">Descripción del trabajo realizado (opcional · soporta {ticket}, {cliente}, {mi_nombre})</label>
+          <textarea id="opWorklogComment" rows="2" placeholder="Ej: Atención y soporte técnico realizado por {mi_nombre} para {cliente}."></textarea>
+        </div>
+
+        <label style="display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.25); font-size: 0.83rem; color: #6ee7b7; cursor: pointer;">
+          <input type="checkbox" id="opWorklogOnlyIfEmpty" checked style="width: 16px; height: 16px; accent-color: #10b981;">
+          <span><strong>Protección anti-duplicado:</strong> Omitir tickets que ya tengan horas registradas (&gt; 0m)</span>
+        </label>
+      `;
+    } else if (op === "set_original_estimate") {
+      container.innerHTML = `
+        <div class="field" style="margin-bottom: 10px;">
+          <label for="opEstimateDuration">Tiempo Estimado Original (ej: 30m, 1h, 2h, 4h)</label>
+          <input type="text" id="opEstimateDuration" value="1h" placeholder="Ej: 30m, 1h, 2h, 1d">
+          <div class="jql-tags" style="margin-top: 6px;">
+            <button type="button" class="jql-tag" onclick="document.getElementById('opEstimateDuration').value='30m'">30m</button>
+            <button type="button" class="jql-tag" onclick="document.getElementById('opEstimateDuration').value='1h'">1h</button>
+            <button type="button" class="jql-tag" onclick="document.getElementById('opEstimateDuration').value='2h'">2h</button>
+            <button type="button" class="jql-tag" onclick="document.getElementById('opEstimateDuration').value='4h'">4h</button>
+            <button type="button" class="jql-tag" onclick="document.getElementById('opEstimateDuration').value='1d'">1d (8h)</button>
+          </div>
+          <div style="font-size: 0.78rem; color: var(--muted); margin-top: 6px;">
+            Actualiza el campo <code>timetracking.originalEstimate</code> en Jira sin crear registros de trabajo (worklogs).
+          </div>
+        </div>
+      `;
+    } else if (op === "approve_ticket") {
+      container.innerHTML = `
+        <div class="field" style="margin-bottom: 12px;">
+          <label>Decisión de Aprobación JSM</label>
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+            <label style="display: flex; align-items: center; gap: 10px; padding: 12px 14px; background: rgba(16, 185, 129, 0.14); border: 2px solid rgba(16, 185, 129, 0.45); border-radius: 12px; cursor: pointer;">
+              <input type="radio" name="approvalDecision" value="approve" checked>
+              <div>
+                <div style="font-weight: 700; color: #34d399; font-size: 0.92rem;">✅ Aprobar</div>
+                <div style="font-size: 0.74rem; color: var(--muted); margin-top: 2px;">Aprueba la solicitud pendiente en JSM.</div>
+              </div>
+            </label>
+            <label style="display: flex; align-items: center; gap: 10px; padding: 12px 14px; background: rgba(239, 68, 68, 0.08); border: 2px solid rgba(239, 68, 68, 0.3); border-radius: 12px; cursor: pointer;">
+              <input type="radio" name="approvalDecision" value="decline">
+              <div>
+                <div style="font-weight: 700; color: #f87171; font-size: 0.92rem;">❌ Rechazar</div>
+                <div style="font-size: 0.74rem; color: var(--muted); margin-top: 2px;">Rechaza la aprobación pendiente en JSM.</div>
+              </div>
+            </label>
+          </div>
+        </div>
+
+        <label style="display: flex; align-items: flex-start; gap: 10px; padding: 11px 13px; border-radius: 10px; background: rgba(14, 165, 233, 0.08); border: 1px solid rgba(14, 165, 233, 0.28); font-size: 0.82rem; color: #bae6fd; cursor: pointer; margin-bottom: 12px;">
+          <input type="checkbox" id="opApprovalAutoAdd" checked style="width: 16px; height: 16px; margin-top: 2px; accent-color: #0ea5e9; flex-shrink: 0;">
+          <span>
+            <strong>Agregarme como aprobador automáticamente (<code>customfield_10003</code>):</strong>
+            Si el ticket está asignado a otro aprobador (ej. cliente en <em>Aprobación Ticket</em>), agrega tu usuario admin a la lista de aprobadores antes de aprobar.
+          </span>
+        </label>
+
+        <div class="field" style="margin-bottom: 10px;">
+          <label for="opApprovalComment">Comentario opcional tras aprobar/rechazar (soporta {ticket}, {cliente}, {mi_nombre})</label>
+          <textarea id="opApprovalComment" rows="2" placeholder="Ej: Aprobado administrativamente por {mi_nombre} con fecha {fecha}."></textarea>
+        </div>
+
+        <label style="display: inline-flex; align-items: center; gap: 8px; font-size: 0.8rem; color: var(--muted); cursor: pointer;">
+          <input type="checkbox" id="opApprovalCommentInternal" checked style="width: 15px; height: 15px;">
+          <span>Publicar comentario opcional como <strong>Nota Interna</strong> (privada para agentes)</span>
+        </label>
+      `;
     } else if (op === "add_comment") {
       container.innerHTML = `
         <!-- Selector de Tipo de Comentario: Público vs Interno -->
@@ -988,6 +1130,12 @@ Registrado por: {mi_nombre}`
     }
   }
 
+  function toggleWorklogCustomDate() {
+    const mode = document.getElementById("opWorklogStartedMode")?.value;
+    const wrap = document.getElementById("opWorklogCustomDateWrap");
+    if (wrap) wrap.style.display = (mode === "custom") ? "flex" : "none";
+  }
+
   function toggleDryRunBadge() {
     const isDry = document.getElementById("dryRunToggle").checked;
     const title = document.getElementById("dryRunTitle");
@@ -1060,6 +1208,11 @@ Registrado por: {mi_nombre}`
       // Marcar todos por defecto
       currentIssues.forEach(iss => selectedKeys.add(iss.key));
 
+      // Mantener orden actual si el usuario ya eligió una columna
+      if (currentSort.field) {
+        applyCurrentSort();
+      }
+
       document.getElementById("jqlExecutedBadge").textContent = "JQL: " + data.jql;
       document.getElementById("selectionCounter").textContent = `(${currentIssues.length} encontrados, ${selectedKeys.size} seleccionados)`;
       document.getElementById("thSelectAll").checked = currentIssues.length > 0;
@@ -1076,6 +1229,74 @@ Registrado por: {mi_nombre}`
     }
   }
 
+  let currentSort = { field: null, dir: "asc" };
+
+  function parseJiraKeyParts(key) {
+    const m = String(key || "").match(/^([A-Za-z]+)-(\d+)$/);
+    if (!m) return [String(key || ""), 0];
+    return [m[1].toUpperCase(), parseInt(m[2], 10)];
+  }
+
+  function applyCurrentSort() {
+    if (!currentSort.field || currentIssues.length === 0) return;
+    const { field, dir } = currentSort;
+    const mult = dir === "asc" ? 1 : -1;
+
+    currentIssues.sort((a, b) => {
+      if (field === "key") {
+        const [pa, na] = parseJiraKeyParts(a.key);
+        const [pb, nb] = parseJiraKeyParts(b.key);
+        if (pa !== pb) return pa.localeCompare(pb) * mult;
+        return (na - nb) * mult;
+      }
+      if (field === "time_spent_seconds") {
+        return (Number(a.time_spent_seconds || 0) - Number(b.time_spent_seconds || 0)) * mult;
+      }
+      if (field === "organizations" || field === "labels") {
+        const va = (a[field] || []).join(", ").trim();
+        const vb = (b[field] || []).join(", ").trim();
+        if (!va && !vb) return 0;
+        if (!va) return 1;
+        if (!vb) return -1;
+        return va.localeCompare(vb, "es", { numeric: true, sensitivity: "base" }) * mult;
+      }
+      const va = String(a[field] || "").trim();
+      const vb = String(b[field] || "").trim();
+      if (!va && !vb) return 0;
+      if (!va) return 1;
+      if (!vb) return -1;
+      return va.localeCompare(vb, "es", { numeric: true, sensitivity: "base" }) * mult;
+    });
+  }
+
+  function updateSortIndicators() {
+    document.querySelectorAll("th.sortable-th").forEach(th => {
+      const f = th.dataset.sort;
+      const ind = th.querySelector(".sort-indicator");
+      if (f === currentSort.field) {
+        th.classList.add("sort-active");
+        th.setAttribute("aria-sort", currentSort.dir === "asc" ? "ascending" : "descending");
+        if (ind) ind.textContent = currentSort.dir === "asc" ? "▲" : "▼";
+      } else {
+        th.classList.remove("sort-active");
+        th.setAttribute("aria-sort", "none");
+        if (ind) ind.textContent = "⇅";
+      }
+    });
+  }
+
+  function sortTicketsBy(field) {
+    if (currentSort.field === field) {
+      currentSort.dir = currentSort.dir === "asc" ? "desc" : "asc";
+    } else {
+      currentSort.field = field;
+      currentSort.dir = field === "time_spent_seconds" ? "desc" : "asc";
+    }
+    applyCurrentSort();
+    updateSortIndicators();
+    renderTable();
+  }
+
   function renderTable() {
     const tbody = document.getElementById("ticketsTableBody");
     tbody.innerHTML = "";
@@ -1083,7 +1304,7 @@ Registrado por: {mi_nombre}`
     if (currentIssues.length === 0) {
       tbody.innerHTML = `
         <tr>
-          <td colspan="10">
+          <td colspan="11">
             <div class="empty-state">
               <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
               <div style="font-weight: 600; font-size: 1rem; color: var(--text);">No se encontraron tickets</div>
@@ -1125,6 +1346,11 @@ Registrado por: {mi_nombre}`
         ? iss.organizations.map(o => `<span class="org-tag">${o}</span>`).join(" ")
         : '<span style="color: var(--muted); font-size: 0.8rem;">Ninguna</span>';
 
+      const timeSpentSec = Number(iss.time_spent_seconds || 0);
+      const timeHtml = timeSpentSec > 0
+        ? `<span style="color: #34d399; font-weight: 700; font-size: 0.82rem;">⏱️ ${iss.time_spent_display || '0m'}</span>`
+        : `<span style="color: #fbbf24; font-size: 0.8rem;">0m</span>`;
+
       const labelsHtml = (iss.labels && iss.labels.length > 0)
         ? iss.labels.map(l => `<span style="font-size: 0.75rem; color: var(--muted); background: rgba(255,255,255,0.06); padding: 2px 6px; border-radius: 4px;">${l}</span>`).join(" ")
         : '-';
@@ -1152,10 +1378,14 @@ Registrado por: {mi_nombre}`
         </td>
         <td>${orgsHtml}</td>
         <td style="color: var(--muted); font-size: 0.85rem;">${iss.assignee}</td>
+        <td>${timeHtml}</td>
         <td>${labelsHtml}</td>
       `;
       tbody.appendChild(tr);
     });
+    if (document.getElementById("tableFilterInput")?.value?.trim()) {
+      filterTableLocally();
+    }
     updateCommentPreview();
   }
 
@@ -1214,6 +1444,8 @@ Registrado por: {mi_nombre}`
     document.getElementById("tableFilterInput").value = "";
     currentIssues = [];
     selectedKeys.clear();
+    currentSort = { field: null, dir: "asc" };
+    updateSortIndicators();
     document.getElementById("selectionCounter").textContent = "(0 encontrados)";
     document.getElementById("jqlExecutedBadge").textContent = "";
     renderTable();
@@ -1382,6 +1614,55 @@ Registrado por: {mi_nombre}`
         return;
       }
       params.label = lbl;
+    } else if (op === "add_worklog") {
+      const dur = document.getElementById("opWorklogDuration")?.value?.trim();
+      if (!dur) {
+        alert("Por favor ingresa el tiempo a registrar (ej: 30m, 1h, 1h 30m).");
+        return;
+      }
+      params.time_spent = dur;
+      params.started_mode = document.getElementById("opWorklogStartedMode")?.value || "now";
+      params.started_custom = document.getElementById("opWorklogCustomDate")?.value || "";
+      params.comment = document.getElementById("opWorklogComment")?.value?.trim() || "";
+      params.only_if_empty = Boolean(document.getElementById("opWorklogOnlyIfEmpty")?.checked);
+      params.my_name = currentUserName;
+      params.date = new Date().toLocaleDateString('es-CL');
+
+      const ticketContext = {};
+      currentIssues.forEach(iss => {
+        ticketContext[iss.key] = {
+          reporter: iss.reporter || "Estimado/a cliente",
+          summary: iss.summary || "",
+          client: iss.client || "",
+          created: iss.created || "",
+          time_spent_seconds: Number(iss.time_spent_seconds || 0)
+        };
+      });
+      params.ticket_context = ticketContext;
+    } else if (op === "set_original_estimate") {
+      const dur = document.getElementById("opEstimateDuration")?.value?.trim();
+      if (!dur) {
+        alert("Por favor ingresa el tiempo estimado original (ej: 30m, 1h, 2h).");
+        return;
+      }
+      params.time_spent = dur;
+    } else if (op === "approve_ticket") {
+      params.decision = document.querySelector('input[name="approvalDecision"]:checked')?.value || "approve";
+      params.auto_add_approver = Boolean(document.getElementById("opApprovalAutoAdd")?.checked);
+      params.comment = document.getElementById("opApprovalComment")?.value?.trim() || "";
+      params.is_internal = Boolean(document.getElementById("opApprovalCommentInternal")?.checked);
+      params.my_name = currentUserName;
+      params.date = new Date().toLocaleDateString('es-CL');
+
+      const ticketContext = {};
+      currentIssues.forEach(iss => {
+        ticketContext[iss.key] = {
+          reporter: iss.reporter || "Estimado/a cliente",
+          summary: iss.summary || "",
+          client: iss.client || ""
+        };
+      });
+      params.ticket_context = ticketContext;
     } else if (op === "add_comment") {
       const cmt = document.getElementById("opCommentBody")?.value?.trim();
       if (!cmt) {
@@ -1411,6 +1692,16 @@ Registrado por: {mi_nombre}`
       promptMsg = isDry
         ? `¿Deseas iniciar la SIMULACIÓN (Dry-Run) del comentario ${tipoStr} sobre ${selectedKeys.size} tickets? No se guardará nada en Jira.`
         : `⚠️ ATENCIÓN: Vas a publicar un comentario ${tipoStr} en Jira sobre ${selectedKeys.size} tickets.\n\n¿Estás seguro de que deseas continuar?`;
+    } else if (op === "add_worklog") {
+      const skipNote = params.only_if_empty ? " (omitiendo los que ya tienen horas)" : "";
+      promptMsg = isDry
+        ? `¿Deseas SIMULAR el registro de tiempo (${params.time_spent}) en ${selectedKeys.size} tickets${skipNote}? No se guardará nada en Jira.`
+        : `⚠️ ATENCIÓN: Vas a registrar ${params.time_spent} de tiempo trabajado (worklog) en Jira sobre ${selectedKeys.size} tickets${skipNote}.\n\n¿Estás seguro de que deseas continuar?`;
+    } else if (op === "approve_ticket") {
+      const actStr = params.decision === "decline" ? "RECHAZAR" : "APROBAR";
+      promptMsg = isDry
+        ? `¿Deseas SIMULAR la acción de ${actStr} en ${selectedKeys.size} tickets? Comprobará el estado real de aprobación JSM sin modificar nada.`
+        : `⚠️ ATENCIÓN: Vas a ${actStr} masivamente ${selectedKeys.size} tickets en Jira Service Management.\n\n¿Estás seguro de que deseas continuar?`;
     } else {
       promptMsg = isDry
         ? `¿Deseas iniciar la SIMULACIÓN (Dry-Run) sobre ${selectedKeys.size} tickets? No se guardará nada en Jira.`

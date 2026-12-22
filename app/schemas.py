@@ -271,6 +271,13 @@ class SettingsUpdateSchema(BaseModel):
     smtp_password: str
     email_from: str
     email_to: str
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-3.5-flash-lite"
+
+
+class GeminiTestSchema(BaseModel):
+    gemini_api_key: str
+    gemini_model: str = "gemini-3.5-flash-lite"
 
 
 class TelegramTestSchema(BaseModel):

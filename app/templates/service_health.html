@@ -1,0 +1,1013 @@
+{% extends "base.html" %}
+
+{% block title %}Salud del Servicio - Helpdesk Health Score{% endblock %}
+
+{% block extra_css %}
+<style>
+  :root {
+    --health-green: #10b981;
+    --health-amber: #f59e0b;
+    --health-red: #ef4444;
+  }
+
+  .health-container {
+    display: flex;
+    flex-direction: column;
+    gap: 28px;
+  }
+
+  /* Filtros superiores */
+  .filter-bar {
+    background: rgba(15, 23, 42, 0.65);
+    border: 1px solid var(--panel-border);
+    backdrop-filter: blur(16px);
+    border-radius: 16px;
+    padding: 16px 22px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+
+  .filter-group {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .filter-pill {
+    padding: 6px 14px;
+    border-radius: 999px;
+    font-size: 0.82rem;
+    font-weight: 600;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid var(--panel-border);
+    color: var(--muted);
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  .filter-pill:hover, .filter-pill.active {
+    background: linear-gradient(135deg, var(--accent), var(--accent-2));
+    color: #fff;
+    border-color: transparent;
+  }
+
+  .input-control {
+    background: rgba(15, 23, 42, 0.8);
+    border: 1px solid var(--panel-border);
+    border-radius: 10px;
+    padding: 8px 12px;
+    color: var(--text);
+    font-size: 0.88rem;
+    font-family: inherit;
+  }
+  .input-control:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px rgba(14, 165, 233, 0.25);
+  }
+
+  /* HERO SCORE CARD */
+  .hero-health-card {
+    background: radial-gradient(circle at 10% 20%, rgba(30, 41, 59, 0.7) 0%, rgba(15, 23, 42, 0.95) 90%);
+    border: 1px solid var(--panel-border);
+    border-radius: 24px;
+    padding: 36px 42px;
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.35);
+    position: relative;
+    overflow: hidden;
+    display: grid;
+    grid-template-columns: 280px 1fr;
+    gap: 40px;
+    align-items: center;
+  }
+
+  @media (max-width: 900px) {
+    .hero-health-card {
+      grid-template-columns: 1fr;
+      text-align: center;
+      gap: 24px;
+      padding: 24px;
+    }
+    .gauge-wrapper {
+      margin: 0 auto;
+    }
+  }
+
+  .gauge-wrapper {
+    position: relative;
+    width: 220px;
+    height: 220px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .gauge-circle {
+    transform: rotate(-90deg);
+  }
+  .gauge-bg {
+    fill: none;
+    stroke: rgba(255, 255, 255, 0.08);
+    stroke-width: 14;
+  }
+  .gauge-fill {
+    fill: none;
+    stroke-width: 14;
+    stroke-linecap: round;
+    transition: stroke-dashoffset 1s ease-in-out, stroke 0.4s ease;
+  }
+
+  .gauge-center-text {
+    position: absolute;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+  }
+  .score-number {
+    font-size: 3.8rem;
+    font-weight: 900;
+    font-family: var(--font-heading);
+    line-height: 1;
+    letter-spacing: -0.04em;
+  }
+  .score-denom {
+    font-size: 1.1rem;
+    font-weight: 600;
+    color: var(--muted);
+    margin-top: -4px;
+  }
+
+  .health-badge-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 18px;
+    border-radius: 999px;
+    font-size: 0.95rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    margin-bottom: 12px;
+  }
+  .badge-red {
+    background: rgba(239, 68, 68, 0.15);
+    color: #f87171;
+    border: 1px solid rgba(239, 68, 68, 0.35);
+  }
+  .badge-amber {
+    background: rgba(245, 158, 11, 0.15);
+    color: #fbbf24;
+    border: 1px solid rgba(245, 158, 11, 0.35);
+  }
+  .badge-green {
+    background: rgba(16, 185, 129, 0.15);
+    color: #34d399;
+    border: 1px solid rgba(16, 185, 129, 0.35);
+  }
+
+  .legend-text {
+    font-size: 0.85rem;
+    color: var(--muted);
+    font-weight: 500;
+    margin-top: 8px;
+  }
+
+  /* 4 DIMENSIONES */
+  .section-title {
+    font-size: 1.4rem;
+    font-weight: 800;
+    margin: 0 0 16px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .dimensions-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+    gap: 18px;
+  }
+
+  .dim-card {
+    background: rgba(15, 23, 42, 0.6);
+    border: 1px solid var(--panel-border);
+    backdrop-filter: blur(16px);
+    border-radius: 18px;
+    padding: 24px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    transition: transform 0.25s, border-color 0.25s, box-shadow 0.25s;
+    cursor: pointer;
+  }
+  .dim-card:hover {
+    transform: translateY(-4px);
+    border-color: rgba(14, 165, 233, 0.4);
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.25);
+  }
+
+  .dim-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    margin-bottom: 12px;
+  }
+  .dim-name {
+    font-weight: 700;
+    font-size: 1.05rem;
+    color: var(--text);
+  }
+  .dim-weight {
+    font-size: 0.75rem;
+    font-weight: 700;
+    color: var(--muted);
+    background: rgba(255, 255, 255, 0.06);
+    padding: 3px 8px;
+    border-radius: 6px;
+  }
+
+  .dim-score-row {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+  .dim-score-val {
+    font-size: 2.3rem;
+    font-weight: 900;
+    font-family: var(--font-heading);
+    line-height: 1;
+  }
+
+  .progress-track {
+    background: rgba(255, 255, 255, 0.08);
+    height: 8px;
+    border-radius: 999px;
+    overflow: hidden;
+    margin: 10px 0 14px;
+  }
+  .progress-fill {
+    height: 100%;
+    border-radius: 999px;
+    transition: width 0.8s ease-out;
+  }
+
+  .dim-explanation {
+    font-size: 0.88rem;
+    color: var(--muted);
+    line-height: 1.5;
+  }
+
+  /* RECOMENDACIONES / PLAN DE ACCIÓN */
+  .recommendations-box {
+    background: rgba(15, 23, 42, 0.7);
+    border: 1px solid var(--panel-border);
+    border-radius: 20px;
+    padding: 26px 30px;
+  }
+
+  .rec-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 18px;
+    background: rgba(255, 255, 255, 0.02);
+    border: 1px solid rgba(255, 255, 255, 0.05);
+    border-radius: 12px;
+    margin-bottom: 10px;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .rec-item:last-child {
+    margin-bottom: 0;
+  }
+
+  .rec-left {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex: 1;
+    min-width: 260px;
+  }
+  .rec-icon {
+    font-size: 1.5rem;
+    flex-shrink: 0;
+  }
+  .rec-title {
+    font-weight: 700;
+    font-size: 0.95rem;
+    color: var(--text);
+  }
+  .rec-action {
+    font-size: 0.82rem;
+    color: var(--muted);
+    margin-top: 2px;
+  }
+
+  /* TABS DRILL DOWN */
+  .drilldown-tabs {
+    display: flex;
+    gap: 8px;
+    border-bottom: 1px solid var(--panel-border);
+    padding-bottom: 12px;
+    margin-bottom: 18px;
+    overflow-x: auto;
+  }
+  .drilldown-tab {
+    background: transparent;
+    border: 1px solid transparent;
+    color: var(--muted);
+    font-weight: 600;
+    font-size: 0.88rem;
+    padding: 8px 16px;
+    border-radius: 10px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: all 0.2s;
+  }
+  .drilldown-tab:hover {
+    color: var(--text);
+    background: rgba(255, 255, 255, 0.04);
+  }
+  .drilldown-tab.active {
+    background: rgba(14, 165, 233, 0.15);
+    color: var(--accent);
+    border-color: rgba(14, 165, 233, 0.3);
+  }
+
+  .table-box {
+    overflow-x: auto;
+    border: 1px solid var(--panel-border);
+    border-radius: 14px;
+    background: rgba(3, 7, 18, 0.5);
+    max-height: 480px;
+    overflow-y: auto;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  th {
+    position: sticky;
+    top: 0;
+    background: rgba(15, 23, 42, 0.95);
+    backdrop-filter: blur(8px);
+    z-index: 2;
+    padding: 12px 16px;
+    text-align: left;
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    border-bottom: 2px solid var(--panel-border);
+  }
+  td {
+    padding: 12px 16px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+    font-size: 0.88rem;
+  }
+  tr:hover td {
+    background: rgba(255, 255, 255, 0.02);
+  }
+
+  .ticket-link {
+    color: var(--accent);
+    font-weight: 700;
+    text-decoration: none;
+  }
+  .ticket-link:hover {
+    text-decoration: underline;
+  }
+
+  .tag-pill {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 6px;
+    font-size: 0.75rem;
+    font-weight: 600;
+  }
+
+  .btn-sm-action {
+    padding: 6px 12px;
+    border-radius: 8px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    background: linear-gradient(135deg, var(--accent), var(--accent-2));
+    color: #fff;
+    text-decoration: none;
+    border: none;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    box-shadow: 0 4px 12px rgba(14, 165, 233, 0.3);
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<section class="hero">
+  <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px;">
+    <div>
+      <h1>Salud del Servicio</h1>
+      <p style="color: var(--muted); margin: 0; font-size: 1.05rem;">
+        Índice ejecutivo de desempeño de la mesa de ayuda basado en 4 dimensiones ponderadas clave.
+      </p>
+    </div>
+    <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+      <button type="button" id="btnDownloadAnnualPdf" class="btn-sm-action" onclick="downloadAnnualPdf()" style="padding: 10px 18px; font-size: 0.9rem; background: linear-gradient(135deg, #0ea5e9, #2563eb); color: #fff; border: none;">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+        Descargar Informe Anual PDF
+      </button>
+      <button type="button" class="btn-sm-action" onclick="fetchHealthData()" style="padding: 10px 18px; font-size: 0.9rem;">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 2v6h-6"></path><path d="M3 12a9 9 0 0 1 15-6.7L21 8"></path><path d="M3 22v-6h6"></path><path d="M21 12a9 9 0 0 1-15 6.7L3 16"></path></svg>
+        Actualizar Datos
+      </button>
+    </div>
+  </div>
+</section>
+
+<div class="health-container">
+
+  <!-- FILTROS Y CONTROL -->
+  <div class="filter-bar">
+    <div class="filter-group">
+      <span style="font-size: 0.85rem; font-weight: 700; color: var(--muted); text-transform: uppercase;">Periodo:</span>
+      <button type="button" class="filter-pill active" onclick="setQuickDate('month')">Mes Actual</button>
+      <button type="button" class="filter-pill" onclick="setQuickDate('30d')">Últimos 30 días</button>
+      <button type="button" class="filter-pill" onclick="setQuickDate('prev_month')">Mes Anterior</button>
+      <button type="button" class="filter-pill" onclick="setQuickDate('90d')">Trimestre</button>
+    </div>
+
+    <div class="filter-group">
+      <label for="fromDate" style="font-size: 0.82rem; color: var(--muted);">Desde:</label>
+      <input type="date" id="fromDate" class="input-control" value="{{ default_from }}" onchange="fetchHealthData()">
+      <label for="toDate" style="font-size: 0.82rem; color: var(--muted);">Hasta:</label>
+      <input type="date" id="toDate" class="input-control" value="{{ default_to }}" onchange="fetchHealthData()">
+
+      <label for="filterClient" style="font-size: 0.82rem; color: var(--muted); margin-left: 8px;">Cliente:</label>
+      <input type="text" id="filterClient" class="input-control" placeholder="Todos los clientes..." style="width: 170px;" onchange="fetchHealthData()">
+    </div>
+  </div>
+
+  <!-- HERO SCORE CARD -->
+  <div class="hero-health-card">
+    <div class="gauge-wrapper">
+      <svg class="gauge-circle" width="220" height="220" viewBox="0 0 220 220">
+        <circle class="gauge-bg" cx="110" cy="110" r="90"></circle>
+        <circle id="gaugeFill" class="gauge-fill" cx="110" cy="110" r="90" stroke="#f87171" stroke-dasharray="565.48" stroke-dashoffset="565.48"></circle>
+      </svg>
+      <div class="gauge-center-text">
+        <div class="score-number" id="globalScoreText">--</div>
+        <div class="score-denom">/100</div>
+      </div>
+    </div>
+
+    <div>
+      <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
+        <span id="healthStatusBadge" class="health-badge-status badge-red">Crítico</span>
+        <span style="font-size: 0.88rem; color: var(--muted);" id="periodLabelText">Periodo: --</span>
+      </div>
+
+      <h2 style="font-size: 1.8rem; margin: 4px 0 10px; font-weight: 800;" id="heroDiagnosisText">
+        Diagnóstico del Servicio
+      </h2>
+      <p id="heroDiagnosisSub" style="font-size: 1rem; color: var(--muted); max-width: 700px; line-height: 1.5;">
+        Cargando indicadores de salud...
+      </p>
+
+      <div class="legend-text" style="display: flex; flex-wrap: wrap; gap: 14px; align-items: center;">
+        <span>Verde ≥ 80 · ámbar 60–79 · rojo &lt; 60</span>
+        <span id="exclusionsBadge" style="font-size: 0.78rem; padding: 3px 10px; border-radius: 999px; background: rgba(148, 163, 184, 0.12); color: var(--muted); display: none;"></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- SECCIÓN: ¿POR QUÉ ESTE PUNTAJE? -->
+  <div>
+    <h3 class="section-title">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
+      ¿Por qué este puntaje?
+    </h3>
+
+    <div class="dimensions-grid" id="dimensionsGrid">
+      <!-- Se puebla dinámicamente con las 4 dimensiones -->
+    </div>
+  </div>
+
+  <!-- SECCIÓN: PLAN DE ACCIÓN RECOMENDADO -->
+  <div class="recommendations-box">
+    <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; flex-wrap: wrap; gap: 10px;">
+      <h3 style="margin: 0; font-size: 1.25rem; font-weight: 800; display: flex; align-items: center; gap: 8px;">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"></polyline><polyline points="17 6 23 6 23 12"></polyline></svg>
+        ¿Cómo subir el puntaje? (Plan de Acción Recomendado)
+      </h3>
+      <span style="font-size: 0.82rem; color: var(--muted);">Acciones ordenadas por impacto estimado de puntos</span>
+    </div>
+
+    <div id="recommendationsList">
+      <!-- Se llena dinámicamente -->
+    </div>
+  </div>
+
+  <!-- SECCIÓN DRILL DOWN TABULAR -->
+  <div class="panel" style="background: rgba(15, 23, 42, 0.6); border: 1px solid var(--panel-border); border-radius: 20px; padding: 26px;">
+    <div class="drilldown-tabs">
+      <button type="button" class="drilldown-tab active" onclick="switchDrillTab('sla_risk')">
+        ⏱️ Tickets con SLA en Riesgo / Vencidos (<span id="countSlaRisk">0</span>)
+      </button>
+      <button type="button" class="drilldown-tab" onclick="switchDrillTab('stalled')">
+        📦 Backlog Estancado y Antiguo (<span id="countStalled">0</span>)
+      </button>
+      <button type="button" class="drilldown-tab" onclick="switchDrillTab('agents')">
+        👥 Carga y Balance por Agente (<span id="countAgents">0</span>)
+      </button>
+      <button type="button" class="drilldown-tab" onclick="switchDrillTab('contracts')">
+        💼 Bolsas de Horas en Riesgo (<span id="countContracts">0</span>)
+      </button>
+    </div>
+
+    <!-- TAB 1: SLA EN RIESGO -->
+    <div id="tabContent_sla_risk">
+      <div style="margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center;">
+        <span style="font-size: 0.85rem; color: var(--muted);">Tickets abiertos cuyo SLA está vencido o vence en las próximas 48 horas:</span>
+        <a href="/bulk-operations" class="btn-sm-action">
+          ⚡ Gestionar en Edición Masiva
+        </a>
+      </div>
+      <div class="table-box">
+        <table>
+          <thead>
+            <tr>
+              <th style="width: 110px;">Clave</th>
+              <th>Resumen</th>
+              <th style="width: 140px;">Cliente</th>
+              <th style="width: 140px;">Agente</th>
+              <th style="width: 120px;">Vencimiento</th>
+              <th style="width: 100px;">Días Abierto</th>
+              <th style="width: 150px;">Diagnóstico</th>
+            </tr>
+          </thead>
+          <tbody id="tbodySlaRisk">
+            <tr><td colspan="7" style="text-align: center; color: var(--muted); padding: 30px;">Cargando...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- TAB 2: BACKLOG ESTANCADO -->
+    <div id="tabContent_stalled" style="display: none;">
+      <div style="margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center;">
+        <span style="font-size: 0.85rem; color: var(--muted);">Tickets abiertos sin movimientos ni worklogs registrados en más de 7 días:</span>
+        <a href="/bulk-operations" class="btn-sm-action">
+          ⚡ Limpiar Backlog en Lote
+        </a>
+      </div>
+      <div class="table-box">
+        <table>
+          <thead>
+            <tr>
+              <th style="width: 110px;">Clave</th>
+              <th>Resumen</th>
+              <th style="width: 140px;">Cliente</th>
+              <th style="width: 140px;">Agente</th>
+              <th style="width: 120px;">Estado</th>
+              <th style="width: 120px;">Inactividad</th>
+              <th style="width: 120px;">Antigüedad</th>
+            </tr>
+          </thead>
+          <tbody id="tbodyStalled">
+            <tr><td colspan="7" style="text-align: center; color: var(--muted); padding: 30px;">Cargando...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- TAB 3: AGENTES Y CAPACIDAD -->
+    <div id="tabContent_agents" style="display: none;">
+      <div style="margin-bottom: 12px;">
+        <span style="font-size: 0.85rem; color: var(--muted);">Horas registradas en el periodo vs capacidad esperada (rango ideal 60%–100%):</span>
+      </div>
+      <div class="table-box">
+        <table>
+          <thead>
+            <tr>
+              <th>Agente</th>
+              <th style="width: 130px;">Horas Registradas</th>
+              <th style="width: 130px;">Capacidad Esperada</th>
+              <th style="width: 130px;">Utilización %</th>
+              <th style="width: 130px;">Tickets Atendidos</th>
+              <th style="width: 130px;">Estado</th>
+            </tr>
+          </thead>
+          <tbody id="tbodyAgents">
+            <tr><td colspan="6" style="text-align: center; color: var(--muted); padding: 30px;">Cargando...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- TAB 4: BOLSAS DE HORAS -->
+    <div id="tabContent_contracts" style="display: none;">
+      <div style="margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center;">
+        <span style="font-size: 0.85rem; color: var(--muted);">Seguimiento de ritmo de consumo (Burn Rate) y vigencia contractual:</span>
+        <a href="/hours-consumption" class="btn-sm-action">
+          📊 Ir a Consumo de Horas
+        </a>
+      </div>
+      <div class="table-box">
+        <table>
+          <thead>
+            <tr>
+              <th>Cliente</th>
+              <th style="width: 130px;">Bolsa Contratada</th>
+              <th style="width: 130px;">Horas Consumidas</th>
+              <th style="width: 120px;">Burn Rate</th>
+              <th style="width: 140px;">Proyección Fin Mes</th>
+              <th style="width: 150px;">Condición / Riesgo</th>
+            </tr>
+          </thead>
+          <tbody id="tbodyContracts">
+            <tr><td colspan="6" style="text-align: center; color: var(--muted); padding: 30px;">Cargando...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+  </div>
+
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+  let jiraBaseUrl = "{{ jira_base_url }}".replace(/\/$/, "");
+  let lastHealthData = null;
+
+  document.addEventListener("DOMContentLoaded", () => {
+    fetchHealthData();
+  });
+
+  function setQuickDate(type) {
+    const today = new Date();
+    let fromD = new Date();
+    let toD = new Date();
+
+    if (type === 'month') {
+      fromD = new Date(today.getFullYear(), today.getMonth(), 1);
+      toD = today;
+    } else if (type === '30d') {
+      fromD = new Date(today);
+      fromD.setDate(today.getDate() - 30);
+      toD = today;
+    } else if (type === 'prev_month') {
+      fromD = new Date(today.getFullYear(), today.getMonth() - 1, 1);
+      toD = new Date(today.getFullYear(), today.getMonth(), 0);
+    } else if (type === '90d') {
+      fromD = new Date(today);
+      fromD.setDate(today.getDate() - 90);
+      toD = today;
+    }
+
+    document.getElementById("fromDate").value = formatDateISO(fromD);
+    document.getElementById("toDate").value = formatDateISO(toD);
+
+    document.querySelectorAll(".filter-pill").forEach(p => p.classList.remove("active"));
+    event.target.classList.add("active");
+
+    fetchHealthData();
+  }
+
+  function formatDateISO(d) {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
+
+  async function fetchHealthData() {
+    const fromDate = document.getElementById("fromDate").value;
+    const toDate = document.getElementById("toDate").value;
+    const client = document.getElementById("filterClient").value.trim() || null;
+
+    // Recuperar overrides de bolsas de localStorage si existen
+    let contractOverrides = {};
+    try {
+      const saved = localStorage.getItem("contract_bag_overrides");
+      if (saved) contractOverrides = JSON.parse(saved);
+    } catch (e) {}
+
+    try {
+      const res = await fetch("/api/service-health", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          from_date: fromDate,
+          to_date: toDate,
+          client_text: client,
+          contract_overrides: contractOverrides
+        })
+      });
+
+      if (!res.ok) {
+        alert("Error al calcular salud del servicio: " + res.statusText);
+        return;
+      }
+
+      lastHealthData = await res.json();
+      renderHealthDashboard(lastHealthData);
+
+    } catch (err) {
+      console.error(err);
+      alert("Error de red: " + err.message);
+    }
+  }
+
+  function renderHealthDashboard(data) {
+    const score = data.global_score;
+    const scoreEl = document.getElementById("globalScoreText");
+    scoreEl.textContent = score;
+
+    // Colores y badge
+    let colorHex = "#ef4444";
+    let badgeClass = "badge-red";
+    if (score >= 80) {
+      colorHex = "#10b981";
+      badgeClass = "badge-green";
+    } else if (score >= 60) {
+      colorHex = "#f59e0b";
+      badgeClass = "badge-amber";
+    }
+
+    scoreEl.style.color = colorHex;
+    const badgeEl = document.getElementById("healthStatusBadge");
+    badgeEl.className = `health-badge-status ${badgeClass}`;
+    badgeEl.textContent = data.health_status;
+
+    // Gauge animation (circunferencia = 2 * pi * 90 = 565.48)
+    const circle = document.getElementById("gaugeFill");
+    const circumference = 565.48;
+    const offset = circumference - (score / 100) * circumference;
+    circle.style.strokeDashoffset = offset;
+    circle.style.stroke = colorHex;
+
+    // Textos de periodo y diagnóstico
+    document.getElementById("periodLabelText").textContent = `Del ${data.period.start_date} al ${data.period.end_date} (${data.period.business_days} días hábiles)`;
+
+    const exclEl = document.getElementById("exclusionsBadge");
+    if (exclEl && data.exclusions) {
+      const cExcl = data.exclusions.cancelled_excluded || 0;
+      const dExcl = data.exclusions.done_without_resolution_excluded || 0;
+      if (cExcl > 0 || dExcl > 0) {
+        let parts = [];
+        if (cExcl > 0) parts.push(`${cExcl} Cancelados`);
+        if (dExcl > 0) parts.push(`${dExcl} Terminados sin fecha resolución`);
+        exclEl.textContent = `🚫 Excluidos del backlog activo: ${parts.join(" · ")}`;
+        exclEl.style.display = "inline-block";
+      } else {
+        exclEl.style.display = "none";
+      }
+    }
+    
+    const diagSub = document.getElementById("heroDiagnosisSub");
+    if (score < 60) {
+      diagSub.textContent = "El servicio se encuentra en zona crítica. El atraso acumulado en el backlog y el porcentaje de SLA en riesgo requieren atención prioritaria para estabilizar la operación.";
+    } else if (score < 80) {
+      diagSub.textContent = "El servicio está en zona de advertencia. Existen áreas de mejora identificadas en la rotación del backlog o cumplimiento contractual.";
+    } else {
+      diagSub.textContent = "Excelente estado operativo. El equipo mantiene un ritmo de resolución y cumplimiento óptimo de acuerdo a los estándares establecidos.";
+    }
+
+    // 4 Dimensiones
+    renderDimensions(data.dimensions);
+
+    // Recomendaciones
+    renderRecommendations(data.recommendations);
+
+    // Tablas drill-down
+    renderDrilldowns(data.drilldowns);
+  }
+
+  function renderDimensions(dims) {
+    const grid = document.getElementById("dimensionsGrid");
+    grid.innerHTML = "";
+
+    dims.forEach(d => {
+      const card = document.createElement("div");
+      card.className = "dim-card";
+
+      let color = "#ef4444";
+      if (d.score >= 80) color = "#10b981";
+      else if (d.score >= 60) color = "#f59e0b";
+
+      card.innerHTML = `
+        <div>
+          <div class="dim-header">
+            <span class="dim-name">${d.name} (${d.weight} %)</span>
+            <span class="dim-weight" style="color: ${color};">${d.status}</span>
+          </div>
+
+          <div class="dim-score-row">
+            <span class="dim-score-val" style="color: ${color};">${d.score} %</span>
+            <span style="font-size: 0.8rem; color: var(--muted);">(Aporte: ${d.weighted_score} pts)</span>
+          </div>
+
+          <div class="progress-track">
+            <div class="progress-fill" style="width: ${d.score}%; background: ${color};"></div>
+          </div>
+        </div>
+
+        <div class="dim-explanation">
+          ${d.explanation}
+        </div>
+      `;
+
+      card.onclick = () => {
+        if (d.id === 'sla') switchDrillTab('sla_risk');
+        else if (d.id === 'backlog') switchDrillTab('stalled');
+        else if (d.id === 'capacity') switchDrillTab('agents');
+        else if (d.id === 'contracts') switchDrillTab('contracts');
+      };
+
+      grid.appendChild(card);
+    });
+  }
+
+  function renderRecommendations(recs) {
+    const container = document.getElementById("recommendationsList");
+    container.innerHTML = "";
+
+    if (!recs || recs.length === 0) {
+      container.innerHTML = `
+        <div style="padding: 16px; color: #34d399; font-weight: 600; text-align: center;">
+          ✅ No se detectan anomalías críticas. El helpdesk opera con parámetros saludables.
+        </div>
+      `;
+      return;
+    }
+
+    recs.forEach(r => {
+      const item = document.createElement("div");
+      item.className = "rec-item";
+      item.innerHTML = `
+        <div class="rec-left">
+          <div class="rec-icon">${r.icon}</div>
+          <div>
+            <div class="rec-title">${r.title}</div>
+            <div class="rec-action">${r.action}</div>
+          </div>
+        </div>
+        <div>
+          <a href="${r.link}" class="btn-sm-action">
+            ${r.link_text} →
+          </a>
+        </div>
+      `;
+      container.appendChild(item);
+    });
+  }
+
+  function renderDrilldowns(drills) {
+    // 1. SLA Risk
+    const slaList = drills.open_sla_at_risk || [];
+    document.getElementById("countSlaRisk").textContent = slaList.length;
+    const tbodySla = document.getElementById("tbodySlaRisk");
+    if (slaList.length === 0) {
+      tbodySla.innerHTML = '<tr><td colspan="7" style="text-align: center; color: var(--muted); padding: 24px;">No hay tickets con SLA en riesgo.</td></tr>';
+    } else {
+      tbodySla.innerHTML = slaList.map(t => `
+        <tr>
+          <td><a href="${jiraBaseUrl ? `${jiraBaseUrl}/browse/${t.key}` : '#'}" target="_blank" class="ticket-link">${t.key}</a></td>
+          <td style="max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${t.summary}">${t.summary}</td>
+          <td><span class="tag-pill" style="background: rgba(14, 165, 233, 0.15); color: #38bdf8;">${t.client}</span></td>
+          <td style="color: var(--muted);">${t.agent}</td>
+          <td style="color: #f87171; font-weight: 600;">${t.due_date || 'Sin duedate'}</td>
+          <td>${t.age_days}d</td>
+          <td><span style="color: #fca5a5; font-size: 0.8rem;">${t.reason}</span></td>
+        </tr>
+      `).join("");
+    }
+
+    // 2. Stalled
+    const stalledList = drills.stalled_tickets || [];
+    document.getElementById("countStalled").textContent = stalledList.length;
+    const tbodyStalled = document.getElementById("tbodyStalled");
+    if (stalledList.length === 0) {
+      tbodyStalled.innerHTML = '<tr><td colspan="7" style="text-align: center; color: var(--muted); padding: 24px;">No hay tickets estancados en el backlog.</td></tr>';
+    } else {
+      tbodyStalled.innerHTML = stalledList.map(t => `
+        <tr>
+          <td><a href="${jiraBaseUrl ? `${jiraBaseUrl}/browse/${t.key}` : '#'}" target="_blank" class="ticket-link">${t.key}</a></td>
+          <td style="max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${t.summary}">${t.summary}</td>
+          <td><span class="tag-pill" style="background: rgba(14, 165, 233, 0.15); color: #38bdf8;">${t.client}</span></td>
+          <td style="color: var(--muted);">${t.agent}</td>
+          <td><span class="tag-pill" style="background: rgba(255,255,255,0.06); color: var(--text);">${t.status}</span></td>
+          <td style="color: #fbbf24; font-weight: 700;">${t.inactivity_days}d inactivo</td>
+          <td>${t.age_days}d</td>
+        </tr>
+      `).join("");
+    }
+
+    // 3. Agents
+    const agentsList = drills.agent_breakdown || [];
+    document.getElementById("countAgents").textContent = agentsList.length;
+    const tbodyAgents = document.getElementById("tbodyAgents");
+    if (agentsList.length === 0) {
+      tbodyAgents.innerHTML = '<tr><td colspan="6" style="text-align: center; color: var(--muted); padding: 24px;">No hay agentes con registros en este periodo.</td></tr>';
+    } else {
+      tbodyAgents.innerHTML = agentsList.map(a => {
+        let tagColor = "#34d399";
+        let tagBg = "rgba(16, 185, 129, 0.15)";
+        if (a.status === 'Sobrecargado') {
+          tagColor = "#f87171";
+          tagBg = "rgba(239, 68, 68, 0.15)";
+        } else if (a.status === 'Baja Carga') {
+          tagColor = "#fbbf24";
+          tagBg = "rgba(245, 158, 11, 0.15)";
+        }
+        return `
+          <tr>
+            <td style="font-weight: 600;">${a.agent_name}</td>
+            <td><strong>${a.hours_logged}h</strong></td>
+            <td style="color: var(--muted);">${a.expected_hours}h</td>
+            <td style="font-weight: 700; color: ${tagColor};">${a.utilization_pct} %</td>
+            <td>${a.tickets_attended}</td>
+            <td><span class="tag-pill" style="background: ${tagBg}; color: ${tagColor};">${a.status}</span></td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    // 4. Contracts
+    const contractsList = drills.all_contracts || [];
+    document.getElementById("countContracts").textContent = (drills.contracts_at_risk || []).length;
+    const tbodyContracts = document.getElementById("tbodyContracts");
+    if (contractsList.length === 0) {
+      tbodyContracts.innerHTML = '<tr><td colspan="6" style="text-align: center; color: var(--muted); padding: 24px;">No hay contratos evaluados en este periodo.</td></tr>';
+    } else {
+      tbodyContracts.innerHTML = contractsList.map(c => {
+        let tagColor = c.is_risk ? "#f87171" : "#34d399";
+        let tagBg = c.is_risk ? "rgba(239, 68, 68, 0.15)" : "rgba(16, 185, 129, 0.15)";
+        return `
+          <tr>
+            <td style="font-weight: 600;">${c.client}</td>
+            <td>${c.contracted_hours}h</td>
+            <td><strong>${c.consumed_hours}h</strong></td>
+            <td style="font-weight: 700; color: ${tagColor};">${c.burn_rate} %</td>
+            <td style="color: var(--muted);">${c.projected_burn_rate} %</td>
+            <td><span class="tag-pill" style="background: ${tagBg}; color: ${tagColor};">${c.risk_reason}</span></td>
+          </tr>
+        `;
+      }).join("");
+    }
+  }
+
+  function switchDrillTab(tabKey) {
+    const tabs = ['sla_risk', 'stalled', 'agents', 'contracts'];
+    tabs.forEach(t => {
+      const el = document.getElementById(`tabContent_${t}`);
+      if (el) el.style.display = (t === tabKey) ? 'block' : 'none';
+    });
+    document.querySelectorAll(".drilldown-tab").forEach((btn, idx) => {
+      btn.classList.toggle("active", tabs[idx] === tabKey);
+    });
+  }
+
+  async function downloadAnnualPdf() {
+    const btn = document.getElementById("btnDownloadAnnualPdf");
+    const fromVal = document.getElementById("fromDate")?.value || "";
+    const yearMatch = fromVal.match(/^(\d{4})-/);
+    const year = yearMatch ? yearMatch[1] : new Date().getFullYear();
+    const originalHtml = btn ? btn.innerHTML : "";
+    try {
+      if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = `Generando Informe ${year}...`;
+      }
+      const res = await fetch(`/api/reports/annual/pdf?year=${year}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const blob = await res.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `Informe_Ejecutivo_Anual_Helpdesk_${year}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(url);
+    } catch (err) {
+      alert("No se pudo descargar el Informe Anual PDF: " + err.message);
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.innerHTML = originalHtml;
+      }
+    }
+  }
+</script>
+{% endblock %}

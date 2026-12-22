@@ -1,0 +1,1271 @@
+{% extends "base.html" %}
+
+{% block title %}Agente IA (Gemini) - {{ request.app.title }}{% endblock %}
+
+{% block extra_head %}
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+{% endblock %}
+
+{% block extra_css %}
+<style>
+  .ai-layout {
+    display: flex;
+    flex-direction: column;
+    min-height: calc(100vh - 110px);
+    gap: 16px;
+  }
+
+  .ai-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding: 16px 22px;
+    background: rgba(15, 23, 42, 0.65);
+    border: 1px solid var(--panel-border);
+    backdrop-filter: blur(16px);
+    border-radius: 18px;
+  }
+
+  .ai-title-wrap {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+
+  .ai-avatar-badge {
+    width: 44px;
+    height: 44px;
+    border-radius: 14px;
+    background: linear-gradient(135deg, #38bdf8, #8b5cf6, #ec4899);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #fff;
+    box-shadow: 0 6px 20px rgba(139, 92, 246, 0.35);
+    flex-shrink: 0;
+  }
+
+  .ai-status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    font-weight: 700;
+    border: 1px solid var(--panel-border);
+    background: rgba(255, 255, 255, 0.04);
+    color: var(--muted);
+  }
+  .ai-status-pill.ready {
+    background: rgba(16, 185, 129, 0.14);
+    border-color: rgba(16, 185, 129, 0.35);
+    color: #34d399;
+  }
+  .ai-status-pill.missing {
+    background: rgba(245, 158, 11, 0.14);
+    border-color: rgba(245, 158, 11, 0.35);
+    color: #fbbf24;
+  }
+
+  .live-meter-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 14px;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    font-weight: 700;
+    background: rgba(14, 165, 233, 0.14);
+    border: 1px solid rgba(14, 165, 233, 0.35);
+    color: #7dd3fc;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  .live-meter-pill:hover {
+    background: rgba(14, 165, 233, 0.25);
+    transform: translateY(-1px);
+  }
+
+  /* View Tabs + Eco Switch */
+  .ai-subbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+
+  .ai-tabs {
+    display: inline-flex;
+    gap: 6px;
+    background: rgba(15, 23, 42, 0.75);
+    border: 1px solid var(--panel-border);
+    padding: 4px;
+    border-radius: 12px;
+  }
+  .ai-tab-btn {
+    background: transparent;
+    color: var(--muted);
+    border: none;
+    box-shadow: none;
+    padding: 8px 16px;
+    border-radius: 8px;
+    font-size: 0.86rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  .ai-tab-btn:hover {
+    color: #fff;
+    transform: none;
+    box-shadow: none;
+  }
+  .ai-tab-btn.active {
+    background: linear-gradient(135deg, var(--accent), var(--accent-2));
+    color: #fff;
+    box-shadow: 0 4px 12px rgba(14, 165, 233, 0.3);
+  }
+
+  .eco-toggle-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 14px;
+    border-radius: 12px;
+    background: rgba(16, 185, 129, 0.1);
+    border: 1px solid rgba(16, 185, 129, 0.3);
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: #6ee7b7;
+    cursor: pointer;
+    user-select: none;
+  }
+  .eco-toggle-wrap.off {
+    background: rgba(255, 255, 255, 0.04);
+    border-color: var(--panel-border);
+    color: var(--muted);
+  }
+  .eco-toggle-wrap input {
+    accent-color: #10b981;
+    width: 16px;
+    height: 16px;
+    cursor: pointer;
+  }
+
+  .ai-config-banner {
+    display: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    padding: 14px 20px;
+    border-radius: 14px;
+    background: rgba(245, 158, 11, 0.1);
+    border: 1px solid rgba(245, 158, 11, 0.35);
+    color: #fde68a;
+    font-size: 0.9rem;
+  }
+
+  .chat-surface {
+    flex: 1;
+    height: calc(100vh - 250px);
+    min-height: 490px;
+    display: flex;
+    flex-direction: column;
+    background: rgba(15, 23, 42, 0.55);
+    border: 1px solid var(--panel-border);
+    backdrop-filter: blur(16px);
+    border-radius: 20px;
+    overflow: hidden;
+  }
+
+  .chat-messages {
+    flex: 1;
+    overflow-y: auto;
+    padding: 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    scroll-behavior: smooth;
+  }
+
+  .welcome-box {
+    max-width: 840px;
+    margin: auto;
+    text-align: center;
+    padding: 14px 10px;
+  }
+  .welcome-box h2 {
+    font-size: 1.65rem;
+    margin: 0 0 8px;
+    background: linear-gradient(135deg, #fff, #38bdf8, #a78bfa);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+  .welcome-box p {
+    font-size: 0.92rem;
+    color: var(--muted);
+    margin-bottom: 20px;
+  }
+
+  .quick-prompts-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+    gap: 12px;
+    text-align: left;
+  }
+
+  .quick-prompt-card {
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid var(--panel-border);
+    border-radius: 14px;
+    padding: 14px 16px;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    color: var(--text);
+    font-family: inherit;
+    text-align: left;
+    box-shadow: none;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .quick-prompt-card:hover {
+    background: rgba(14, 165, 233, 0.12);
+    border-color: rgba(14, 165, 233, 0.4);
+    transform: translateY(-2px);
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.25);
+  }
+  .qp-title { font-weight: 700; font-size: 0.88rem; color: #fff; }
+  .qp-sub { font-size: 0.77rem; color: var(--muted); font-weight: 400; }
+
+  .msg-row {
+    display: flex;
+    gap: 12px;
+    max-width: 92%;
+    animation: fadeInUp 0.25s ease-out;
+  }
+  .msg-row.user { align-self: flex-end; flex-direction: row-reverse; }
+  .msg-row.assistant { align-self: flex-start; }
+
+  .msg-avatar {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 800;
+    font-size: 0.85rem;
+    flex-shrink: 0;
+    margin-top: 2px;
+  }
+  .msg-row.user .msg-avatar { background: linear-gradient(135deg, #0ea5e9, #6366f1); color: #fff; }
+  .msg-row.assistant .msg-avatar { background: linear-gradient(135deg, #38bdf8, #8b5cf6, #ec4899); color: #fff; }
+
+  .msg-bubble {
+    padding: 14px 18px;
+    border-radius: 16px;
+    line-height: 1.6;
+    font-size: 0.94rem;
+    word-break: break-word;
+  }
+  .msg-row.user .msg-bubble {
+    background: linear-gradient(135deg, rgba(14, 165, 233, 0.24), rgba(99, 102, 241, 0.24));
+    border: 1px solid rgba(56, 189, 248, 0.35);
+    color: #f8fafc;
+    border-top-right-radius: 4px;
+  }
+  .msg-row.assistant .msg-bubble {
+    background: rgba(30, 41, 59, 0.75);
+    border: 1px solid var(--panel-border);
+    color: var(--text);
+    border-top-left-radius: 4px;
+  }
+
+  .md-body h1, .md-body h2, .md-body h3, .md-body h4 { margin: 10px 0 6px; font-weight: 700; color: #fff; }
+  .md-body h3 { font-size: 1.05rem; }
+  .md-body h4 { font-size: 0.96rem; color: #38bdf8; }
+  .md-body p { margin: 0 0 8px; font-size: 0.94rem; color: var(--text); }
+  .md-body p:last-child { margin-bottom: 0; }
+  .md-body ul, .md-body ol { margin: 6px 0 10px; padding-left: 20px; }
+  .md-body li { margin-bottom: 4px; }
+  .md-body code { background: rgba(0, 0, 0, 0.35); padding: 2px 6px; border-radius: 6px; font-size: 0.85em; color: #7dd3fc; }
+  .md-body table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 0.84rem; background: rgba(2, 6, 23, 0.45); border-radius: 10px; overflow: hidden; }
+  .md-body th, .md-body td { padding: 8px 10px; border-bottom: 1px solid rgba(255, 255, 255, 0.08); text-align: left; }
+  .md-body th { background: rgba(15, 23, 42, 0.9); color: #94a3b8; font-weight: 700; }
+  .md-body a { color: #38bdf8; font-weight: 600; text-decoration: none; }
+  .md-body a:hover { text-decoration: underline; }
+
+  .tools-used-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 10px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  }
+  .tool-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 0.73rem;
+    font-weight: 600;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: rgba(139, 92, 246, 0.15);
+    border: 1px solid rgba(139, 92, 246, 0.3);
+    color: #c4b5fd;
+  }
+
+  .msg-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 8px;
+    padding-top: 6px;
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
+    font-size: 0.74rem;
+    color: var(--muted);
+  }
+  .usage-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 8px;
+    border-radius: 6px;
+    background: rgba(14, 165, 233, 0.12);
+    color: #7dd3fc;
+    font-family: monospace;
+    font-size: 0.72rem;
+  }
+  .usage-tag.eco-saved {
+    background: rgba(16, 185, 129, 0.14);
+    color: #6ee7b7;
+  }
+  .btn-copy-msg {
+    background: transparent;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    color: var(--muted);
+    padding: 3px 8px;
+    border-radius: 6px;
+    font-size: 0.73rem;
+    cursor: pointer;
+    box-shadow: none;
+  }
+  .btn-copy-msg:hover { background: rgba(255, 255, 255, 0.08); color: #fff; transform: none; box-shadow: none; }
+
+  .chat-composer {
+    padding: 14px 18px;
+    background: rgba(2, 6, 23, 0.55);
+    border-top: 1px solid var(--panel-border);
+    display: flex;
+    align-items: flex-end;
+    gap: 12px;
+  }
+  .chat-input {
+    flex: 1;
+    background: rgba(15, 23, 42, 0.85);
+    border: 1px solid var(--panel-border);
+    border-radius: 14px;
+    padding: 12px 16px;
+    color: var(--text);
+    font-family: inherit;
+    font-size: 0.95rem;
+    resize: none;
+    min-height: 46px;
+    max-height: 150px;
+    line-height: 1.45;
+    field-sizing: content;
+  }
+  .chat-input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(14, 165, 233, 0.22); }
+
+  .btn-send {
+    height: 46px;
+    padding: 0 20px;
+    border-radius: 14px;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 700;
+    flex-shrink: 0;
+  }
+
+  .btn-ghost {
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid var(--panel-border);
+    color: var(--text);
+    box-shadow: none;
+    padding: 7px 13px;
+    border-radius: 10px;
+    font-size: 0.82rem;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+  }
+  .btn-ghost:hover { background: rgba(255, 255, 255, 0.1); transform: none; box-shadow: none; }
+
+  .typing-dots { display: inline-flex; align-items: center; gap: 5px; padding: 4px 0; }
+  .typing-dots span { width: 7px; height: 7px; border-radius: 50%; background: #38bdf8; animation: bounceDot 1.2s infinite ease-in-out; }
+  .typing-dots span:nth-child(2) { animation-delay: 0.18s; background: #8b5cf6; }
+  .typing-dots span:nth-child(3) { animation-delay: 0.36s; background: #ec4899; }
+  @keyframes bounceDot { 0%, 80%, 100% { transform: scale(0.65); opacity: 0.4; } 40% { transform: scale(1.1); opacity: 1; } }
+
+  /* PANEL DE CONSUMO DE TOKENS Y FACTURACIÓN EN VIVO */
+  .usage-panel {
+    display: none;
+    flex-direction: column;
+    gap: 20px;
+  }
+  .usage-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 16px;
+  }
+  .usage-kpi-card {
+    background: rgba(15, 23, 42, 0.65);
+    border: 1px solid var(--panel-border);
+    border-radius: 18px;
+    padding: 20px 22px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .kpi-lbl { font-size: 0.78rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+  .kpi-val { font-size: 2rem; font-weight: 800; font-family: var(--font-heading); line-height: 1.1; color: #fff; }
+  .kpi-sub { font-size: 0.8rem; color: var(--muted); }
+
+  .usage-charts-grid {
+    display: grid;
+    grid-template-columns: 2fr 1fr;
+    gap: 18px;
+  }
+  @media (max-width: 980px) {
+    .usage-charts-grid { grid-template-columns: 1fr; }
+  }
+  .chart-panel {
+    background: rgba(15, 23, 42, 0.65);
+    border: 1px solid var(--panel-border);
+    border-radius: 18px;
+    padding: 20px 22px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .chart-box {
+    position: relative;
+    height: 290px;
+    width: 100%;
+  }
+
+  .usage-table-wrap {
+    overflow-x: auto;
+    max-height: 360px;
+    overflow-y: auto;
+    border: 1px solid var(--panel-border);
+    border-radius: 14px;
+    background: rgba(3, 7, 18, 0.5);
+  }
+  .usage-table { width: 100%; border-collapse: collapse; }
+  .usage-table th {
+    position: sticky;
+    top: 0;
+    background: rgba(15, 23, 42, 0.96);
+    padding: 11px 14px;
+    text-align: left;
+    font-size: 0.75rem;
+    font-weight: 700;
+    color: var(--muted);
+    text-transform: uppercase;
+    border-bottom: 1px solid var(--panel-border);
+  }
+  .usage-table td {
+    padding: 10px 14px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+    font-size: 0.84rem;
+  }
+  .pill-mini {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 700;
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="ai-layout">
+  <!-- Cabecera -->
+  <div class="ai-header">
+    <div class="ai-title-wrap">
+      <div class="ai-avatar-badge">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L14.8 9.2L22 12L14.8 14.8L12 22L9.2 14.8L2 12L9.2 9.2L12 2Z"></path></svg>
+      </div>
+      <div>
+        <h2 style="margin: 0; font-size: 1.3rem; font-weight: 800;">Agente IA de Helpdesk (Google Gemini)</h2>
+        <div style="font-size: 0.82rem; color: var(--muted);">
+          Analista inteligente en vivo sobre Jira, SLA, horas y visitas · con ahorro de tokens y control de facturación.
+        </div>
+      </div>
+    </div>
+
+    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+      <span id="aiStatusPill" class="ai-status-pill">Verificando Gemini...</span>
+      <button type="button" id="liveMeterPill" class="live-meter-pill" onclick="switchAiTab('usage')" title="Ver gráficos en vivo de tokens y facturación">
+        📊 Hoy: <span id="liveTodayTokens">0</span> tok · <span id="liveTodayCost">$0.0000</span>
+      </button>
+      <a href="/configuration" class="btn-ghost">⚙️ Configurar</a>
+    </div>
+  </div>
+
+  <!-- Subbarra: Tabs Chat vs Facturación + Switch Modo Ahorro -->
+  <div class="ai-subbar">
+    <div class="ai-tabs">
+      <button type="button" id="tabBtnChat" class="ai-tab-btn active" onclick="switchAiTab('chat')">💬 Chat con Agente IA</button>
+      <button type="button" id="tabBtnUsage" class="ai-tab-btn" onclick="switchAiTab('usage')">📊 Tokens y Facturación en Vivo</button>
+    </div>
+
+    <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+      <label id="ecoToggleWrap" class="eco-toggle-wrap" title="Compacta los datos de herramientas, limita el historial a 4 turnos, acorta respuestas y usa caché de 5 min para ahorrar 40-70% de tokens.">
+        <input type="checkbox" id="ecoModeToggle" checked onchange="onEcoModeToggle()">
+        <span>🌿 Modo Ahorro (Eco + Caché)</span>
+      </label>
+      <button type="button" class="btn-ghost" onclick="resetConversation()">🔄 Nueva conversación</button>
+    </div>
+  </div>
+
+  <!-- Aviso si falta API Key -->
+  <div id="aiConfigBanner" class="ai-config-banner">
+    <div>
+      <strong>⚠️ Falta configurar tu Gemini API Key:</strong>
+      Ingresa tu clave de Google AI Studio en <strong>Configuración → Agente de IA (Google Gemini)</strong> y presiona Guardar Cambios.
+    </div>
+    <a href="/configuration" class="btn-ghost" style="background: rgba(245, 158, 11, 0.2); border-color: rgba(245, 158, 11, 0.5); color: #fff;">
+      Ir a Configuración →
+    </a>
+  </div>
+
+  <!-- ==================== VISTA 1: CHAT ==================== -->
+  <div id="viewChat" class="chat-surface">
+    <div id="chatMessages" class="chat-messages" aria-live="polite">
+      <div id="welcomeBox" class="welcome-box">
+        <h2>¿Qué quieres analizar hoy en tu Helpdesk?</h2>
+        <p>
+          Con <strong>Modo Ahorro</strong> activo, las respuestas repetidas salen desde caché con <strong>0 tokens</strong> y los reportes se envían comprimidos para minimizar tu costo en Google AI Studio.
+        </p>
+
+        <div class="quick-prompts-grid">
+          <button type="button" class="quick-prompt-card" onclick="sendQuickPrompt('¿Cómo está la Salud del Servicio este mes? Dame el puntaje global, las 4 dimensiones y las 3 acciones que más puntaje me harían subir.')">
+            <span class="qp-title">🩺 Diagnóstico de Salud del Servicio</span>
+            <span class="qp-sub">Score 0–100, desglose SLA/Backlog/Capacidad/Contratos y plan de acción.</span>
+          </button>
+
+          <button type="button" class="quick-prompt-card" onclick="sendQuickPrompt('Muéstrame el Top 10 de clientes con mayor consumo de horas este mes y cuántos tickets tiene cada uno.')">
+            <span class="qp-title">⏱️ Top clientes por consumo de horas</span>
+            <span class="qp-sub">Ranking de clientes (customfield_10495) con horas registradas y tickets.</span>
+          </button>
+
+          <button type="button" class="quick-prompt-card" onclick="sendQuickPrompt('Busca los 10 tickets abiertos más estancados (sin movimiento) excluyendo cancelados, indicando cliente, agente y días inactivos.')">
+            <span class="qp-title">📦 Tickets abiertos más estancados</span>
+            <span class="qp-sub">Detecta backlog zombie para priorizar o depurar masivamente.</span>
+          </button>
+
+          <button type="button" class="quick-prompt-card" onclick="sendQuickPrompt('Analiza la carga de trabajo de los agentes este mes: horas registradas, utilización y si existe desbalance entre el equipo.')">
+            <span class="qp-title">👥 Balance y carga del equipo</span>
+            <span class="qp-sub">Horas y utilización por técnico frente a la capacidad esperada.</span>
+          </button>
+
+          <button type="button" class="quick-prompt-card" onclick="sendQuickPrompt('Dame un resumen ejecutivo de las visitas presenciales realizadas este mes (programadas vs no programadas) por cliente.')">
+            <span class="qp-title">🚗 Resumen de visitas a clientes</span>
+            <span class="qp-sub">Desglose de visitas programadas y no programadas del periodo.</span>
+          </button>
+
+          <button type="button" class="quick-prompt-card" onclick="sendQuickPrompt('Redacta un resumen ejecutivo breve para gerencia con el estado actual del Helpdesk este mes, riesgos principales y foco de la próxima semana.')">
+            <span class="qp-title">📋 Resumen ejecutivo para gerencia</span>
+            <span class="qp-sub">Listo para copiar y enviar por correo o Teams.</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <form id="chatForm" class="chat-composer" onsubmit="handleSubmit(event)">
+      <textarea
+        id="chatInput"
+        class="chat-input"
+        rows="1"
+        placeholder="Pregunta algo... ej: ¿Cuántas horas lleva Poseidonos este mes? o ¿Qué pasa con el ticket MABC-5337?"
+        onkeydown="handleInputKeydown(event)"
+        oninput="autoResizeTextarea(this)"
+      ></textarea>
+      <button type="submit" id="btnSend" class="btn-send">
+        <span id="btnSendText">Enviar</span>
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
+      </button>
+    </form>
+  </div>
+
+  <!-- ==================== VISTA 2: TOKENS Y FACTURACIÓN EN VIVO ==================== -->
+  <div id="viewUsage" class="usage-panel">
+    <!-- Controles de rango -->
+    <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;">
+      <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+        <span style="font-size: 0.84rem; color: var(--muted); font-weight: 700;">VENTANA:</span>
+        <button type="button" class="btn-ghost usage-range-btn" data-days="7" onclick="loadUsageStats(7)">Últimos 7 días</button>
+        <button type="button" class="btn-ghost usage-range-btn" data-days="30" onclick="loadUsageStats(30)" style="border-color: var(--accent); color: var(--accent);">Últimos 30 días</button>
+        <button type="button" class="btn-ghost usage-range-btn" data-days="90" onclick="loadUsageStats(90)">Últimos 90 días</button>
+      </div>
+      <div style="display: flex; align-items: center; gap: 8px;">
+        <button type="button" class="btn-ghost" onclick="clearServerCache()">🧹 Limpiar Caché (<span id="cacheCountBadge">0</span>)</button>
+        <button type="button" class="btn-ghost" onclick="loadUsageStats(currentUsageDays)">🔄 Actualizar</button>
+      </div>
+    </div>
+
+    <!-- KPI Cards -->
+    <div class="usage-kpi-grid">
+      <div class="usage-kpi-card">
+        <span class="kpi-lbl">Tokens Consumidos</span>
+        <span class="kpi-val" id="kpiTotalTokens">0</span>
+        <span class="kpi-sub" id="kpiInOutTokens">Entrada: 0 · Salida: 0</span>
+      </div>
+
+      <div class="usage-kpi-card">
+        <span class="kpi-lbl">Facturación Estimada (USD)</span>
+        <span class="kpi-val" id="kpiTotalCost" style="color: #38bdf8;">$0.0000</span>
+        <span class="kpi-sub" id="kpiMonthCost">Mes actual: $0.0000 (~$0 CLP)</span>
+      </div>
+
+      <div class="usage-kpi-card">
+        <span class="kpi-lbl">Tokens Ahorrados (Eco + Caché)</span>
+        <span class="kpi-val" id="kpiSavedTokens" style="color: #34d399;">0</span>
+        <span class="kpi-sub" id="kpiSavedDetail">0 respuestas desde caché (0 tok)</span>
+      </div>
+
+      <div class="usage-kpi-card">
+        <span class="kpi-lbl">Consultas al Agente</span>
+        <span class="kpi-val" id="kpiTotalReqs">0</span>
+        <span class="kpi-sub" id="kpiTodayReqs">Hoy: 0 consultas</span>
+      </div>
+    </div>
+
+    <!-- Gráficos en Vivo -->
+    <div class="usage-charts-grid">
+      <div class="chart-panel">
+        <div style="display: flex; justify-content: space-between; align-items: center;">
+          <div>
+            <h3 style="margin: 0; font-size: 1.05rem;">Evolución Diaria: Tokens (Entrada vs Salida) y Facturación USD</h3>
+            <div style="font-size: 0.78rem; color: var(--muted);">Se actualiza automáticamente en vivo tras cada consulta en el chat.</div>
+          </div>
+        </div>
+        <div class="chart-box">
+          <canvas id="dailyUsageChart"></canvas>
+        </div>
+      </div>
+
+      <div class="chart-panel">
+        <div>
+          <h3 style="margin: 0; font-size: 1.05rem;">Consumo por Modelo Gemini</h3>
+          <div style="font-size: 0.78rem; color: var(--muted);">Distribución de tokens por modelo utilizado.</div>
+        </div>
+        <div class="chart-box">
+          <canvas id="modelUsageChart"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tabla de Historial -->
+    <div class="chart-panel">
+      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+        <h3 style="margin: 0; font-size: 1.05rem;">Registro en Vivo de Consultas y Costo</h3>
+        <span style="font-size: 0.76rem; color: var(--muted);">
+          Tarifas ref. por 1M tokens: Flash-Lite ($0.10 in / $0.40 out) · Flash ($0.30 in / $2.50 out) · Pro ($1.25 in / $10.00 out)
+        </span>
+      </div>
+      <div class="usage-table-wrap">
+        <table class="usage-table">
+          <thead>
+            <tr>
+              <th style="width: 135px;">Fecha/Hora</th>
+              <th>Consulta</th>
+              <th style="width: 150px;">Modelo</th>
+              <th style="width: 120px;">Modo</th>
+              <th style="width: 100px;">Entrada</th>
+              <th style="width: 90px;">Salida</th>
+              <th style="width: 95px;">Ahorro</th>
+              <th style="width: 105px;">Costo USD</th>
+            </tr>
+          </thead>
+          <tbody id="usageLogsTbody">
+            <tr><td colspan="8" style="text-align: center; color: var(--muted); padding: 24px;">Aún no hay consultas registradas.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+  const jiraBaseUrl = "{{ jira_base_url }}".replace(/\/$/, "");
+  const userInitial = "{{ (current_user.full_name or current_user.username or 'U')[:1].upper() if current_user else 'U' }}";
+  const CLP_PER_USD = 950;
+
+  let chatHistory = [];
+  let isSending = false;
+  let currentUsageDays = 30;
+  let dailyChartInstance = null;
+  let modelChartInstance = null;
+
+  const TOOL_LABELS = {
+    get_service_health: "Salud del Servicio",
+    get_hours_consumption: "Consumo de Horas",
+    search_tickets: "Búsqueda de Tickets",
+    get_ticket_detail: "Detalle de Ticket",
+    get_agents_workload: "Carga de Agentes",
+    get_visits_report: "Reporte de Visitas",
+    list_catalog: "Catálogo Clientes/Agentes"
+  };
+
+  document.addEventListener("DOMContentLoaded", () => {
+    checkAiStatus();
+    loadUsageStats(30);
+  });
+
+  function formatTokens(n) {
+    const val = Number(n || 0);
+    if (val >= 1_000_000) return (val / 1_000_000).toFixed(2) + "M";
+    if (val >= 10_000) return (val / 1_000).toFixed(1) + "k";
+    return val.toLocaleString("es-CL");
+  }
+
+  function formatUsd(val) {
+    const num = Number(val || 0);
+    if (num === 0) return "$0.0000";
+    if (num < 0.01) return "$" + num.toFixed(5);
+    return "$" + num.toFixed(4);
+  }
+
+  function onEcoModeToggle() {
+    const checked = document.getElementById("ecoModeToggle").checked;
+    document.getElementById("ecoToggleWrap").classList.toggle("off", !checked);
+  }
+
+  function switchAiTab(tab) {
+    const isChat = tab === "chat";
+    document.getElementById("viewChat").style.display = isChat ? "flex" : "none";
+    document.getElementById("viewUsage").style.display = isChat ? "none" : "flex";
+    document.getElementById("tabBtnChat").classList.toggle("active", isChat);
+    document.getElementById("tabBtnUsage").classList.toggle("active", !isChat);
+    if (!isChat) {
+      loadUsageStats(currentUsageDays);
+    }
+  }
+
+  async function checkAiStatus() {
+    const pill = document.getElementById("aiStatusPill");
+    const banner = document.getElementById("aiConfigBanner");
+    try {
+      const res = await fetch("/api/ai/status");
+      const data = await res.json();
+      if (data.configured) {
+        pill.className = "ai-status-pill ready";
+        pill.textContent = `🟢 Conectado · ${data.model}`;
+        banner.style.display = "none";
+      } else {
+        pill.className = "ai-status-pill missing";
+        pill.textContent = data.sdk_available ? "⚠️ Sin API Key configurada" : "⚠️ Falta SDK google-genai";
+        banner.style.display = "flex";
+      }
+    } catch (e) {
+      pill.className = "ai-status-pill missing";
+      pill.textContent = "⚠️ Estado desconocido";
+    }
+  }
+
+  async function loadUsageStats(days = 30) {
+    currentUsageDays = days;
+    document.querySelectorAll(".usage-range-btn").forEach(btn => {
+      const isSelected = Number(btn.dataset.days) === days;
+      btn.style.borderColor = isSelected ? "var(--accent)" : "";
+      btn.style.color = isSelected ? "var(--accent)" : "";
+    });
+
+    try {
+      const res = await fetch(`/api/ai/usage?days=${days}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      renderUsageDashboard(data);
+    } catch (err) {
+      console.error("Error cargando métricas de uso IA:", err);
+    }
+  }
+
+  function renderUsageDashboard(data) {
+    const s = data.summary || {};
+
+    // Actualizar medidor en vivo de la cabecera
+    document.getElementById("liveTodayTokens").textContent = formatTokens(s.today_tokens);
+    document.getElementById("liveTodayCost").textContent = formatUsd(s.today_cost_usd);
+    document.getElementById("cacheCountBadge").textContent = data.cache_entries || 0;
+
+    // KPI Cards
+    document.getElementById("kpiTotalTokens").textContent = formatTokens(s.total_tokens);
+    document.getElementById("kpiInOutTokens").textContent = `Entrada: ${formatTokens(s.total_prompt_tokens)} · Salida: ${formatTokens(s.total_output_tokens)}`;
+
+    document.getElementById("kpiTotalCost").textContent = formatUsd(s.estimated_cost_usd);
+    const monthClp = Math.round((s.month_cost_usd || 0) * CLP_PER_USD);
+    document.getElementById("kpiMonthCost").textContent = `Mes actual: ${formatUsd(s.month_cost_usd)} (~$${monthClp.toLocaleString("es-CL")} CLP)`;
+
+    document.getElementById("kpiSavedTokens").textContent = formatTokens(s.total_saved_tokens);
+    document.getElementById("kpiSavedDetail").textContent = `${s.cache_hits || 0} respuestas desde caché · Ahorro est. ${formatUsd(s.estimated_saved_cost_usd)}`;
+
+    document.getElementById("kpiTotalReqs").textContent = (s.total_requests || 0).toLocaleString("es-CL");
+    document.getElementById("kpiTodayReqs").textContent = `Hoy: ${s.today_requests || 0} consultas · ${s.eco_requests || 0} en Modo Eco`;
+
+    // Gráfico Diario (Barras apiladas Entrada/Salida + Línea Facturación USD)
+    const series = data.daily_series || [];
+    const labels = series.map(d => d.date.slice(5)); // MM-DD
+    const promptData = series.map(d => d.prompt_tokens);
+    const outputData = series.map(d => d.output_tokens);
+    const costData = series.map(d => d.cost_usd);
+
+    const ctxDaily = document.getElementById("dailyUsageChart")?.getContext("2d");
+    if (ctxDaily) {
+      if (dailyChartInstance) dailyChartInstance.destroy();
+      dailyChartInstance = new Chart(ctxDaily, {
+        type: "bar",
+        data: {
+          labels,
+          datasets: [
+            {
+              label: "Tokens Entrada",
+              data: promptData,
+              backgroundColor: "rgba(56, 189, 248, 0.7)",
+              borderRadius: 4,
+              stack: "tokens",
+              yAxisID: "y"
+            },
+            {
+              label: "Tokens Salida",
+              data: outputData,
+              backgroundColor: "rgba(139, 92, 246, 0.8)",
+              borderRadius: 4,
+              stack: "tokens",
+              yAxisID: "y"
+            },
+            {
+              type: "line",
+              label: "Costo Estimado (USD)",
+              data: costData,
+              borderColor: "#fbbf24",
+              backgroundColor: "rgba(251, 191, 36, 0.15)",
+              borderWidth: 2,
+              tension: 0.3,
+              pointRadius: 3,
+              yAxisID: "y1"
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: "index", intersect: false },
+          plugins: {
+            legend: { labels: { color: "#cbd5e1", font: { size: 11 } } },
+            tooltip: {
+              callbacks: {
+                label: (ctx) => {
+                  if (ctx.dataset.yAxisID === "y1") {
+                    return `${ctx.dataset.label}: ${formatUsd(ctx.parsed.y)}`;
+                  }
+                  return `${ctx.dataset.label}: ${Number(ctx.parsed.y || 0).toLocaleString("es-CL")} tok`;
+                }
+              }
+            }
+          },
+          scales: {
+            x: { ticks: { color: "#94a3b8", font: { size: 10 } }, grid: { color: "rgba(255,255,255,0.04)" } },
+            y: {
+              stacked: true,
+              position: "left",
+              ticks: { color: "#94a3b8", font: { size: 10 } },
+              grid: { color: "rgba(255,255,255,0.06)" },
+              title: { display: true, text: "Tokens", color: "#94a3b8", font: { size: 11 } }
+            },
+            y1: {
+              position: "right",
+              grid: { drawOnChartArea: false },
+              ticks: {
+                color: "#fbbf24",
+                font: { size: 10 },
+                callback: (v) => "$" + Number(v).toFixed(4)
+              },
+              title: { display: true, text: "USD", color: "#fbbf24", font: { size: 11 } }
+            }
+          }
+        }
+      });
+    }
+
+    // Gráfico Donut por Modelo
+    const models = data.by_model || [];
+    const ctxModel = document.getElementById("modelUsageChart")?.getContext("2d");
+    if (ctxModel) {
+      if (modelChartInstance) modelChartInstance.destroy();
+      const hasData = models.length > 0 && models.some(m => m.total_tokens > 0);
+      modelChartInstance = new Chart(ctxModel, {
+        type: "doughnut",
+        data: {
+          labels: hasData ? models.map(m => m.model) : ["Sin consumo aún"],
+          datasets: [{
+            data: hasData ? models.map(m => m.total_tokens) : [1],
+            backgroundColor: hasData
+              ? ["#38bdf8", "#8b5cf6", "#10b981", "#f59e0b", "#ec4899"]
+              : ["rgba(148, 163, 184, 0.2)"],
+            borderWidth: 0
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          cutout: "62%",
+          plugins: {
+            legend: { position: "bottom", labels: { color: "#cbd5e1", font: { size: 11 } } }
+          }
+        }
+      });
+    }
+
+    // Tabla de Historial Reciente
+    const tbody = document.getElementById("usageLogsTbody");
+    const logs = data.recent_logs || [];
+    if (logs.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="8" style="text-align: center; color: var(--muted); padding: 24px;">Aún no hay consultas registradas en este rango.</td></tr>';
+    } else {
+      tbody.innerHTML = logs.map(l => {
+        const modeBadge = l.cache_hit
+          ? '<span class="pill-mini" style="background: rgba(16, 185, 129, 0.18); color: #34d399;">⚡ Caché (0 tok)</span>'
+          : (l.eco_mode
+            ? '<span class="pill-mini" style="background: rgba(14, 165, 233, 0.16); color: #7dd3fc;">🌿 Eco</span>'
+            : '<span class="pill-mini" style="background: rgba(148, 163, 184, 0.16); color: #cbd5e1;">Normal</span>');
+        return `
+          <tr>
+            <td style="color: var(--muted); font-family: monospace; font-size: 0.78rem;">${escapeHtml(l.timestamp)}</td>
+            <td style="max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${escapeHtml(l.prompt_preview)}">${escapeHtml(l.prompt_preview)}</td>
+            <td style="font-family: monospace; font-size: 0.78rem; color: #c4b5fd;">${escapeHtml(l.model)}</td>
+            <td>${modeBadge}</td>
+            <td>${formatTokens(l.prompt_tokens)}</td>
+            <td>${formatTokens(l.output_tokens)}</td>
+            <td style="color: #34d399; font-weight: 600;">${l.saved_tokens > 0 ? "-" + formatTokens(l.saved_tokens) : "-"}</td>
+            <td style="font-family: monospace; color: #fbbf24; font-weight: 700;">${formatUsd(l.cost_usd)}</td>
+          </tr>
+        `;
+      }).join("");
+    }
+  }
+
+  async function clearServerCache() {
+    try {
+      const res = await fetch("/api/ai/cache/clear", { method: "POST" });
+      if (res.ok) {
+        loadUsageStats(currentUsageDays);
+      }
+    } catch (e) {}
+  }
+
+  function autoResizeTextarea(el) {
+    el.style.height = "auto";
+    el.style.height = Math.min(el.scrollHeight, 150) + "px";
+  }
+
+  function handleInputKeydown(event) {
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      handleSubmit(event);
+    }
+  }
+
+  function sendQuickPrompt(text) {
+    const input = document.getElementById("chatInput");
+    input.value = text;
+    autoResizeTextarea(input);
+    handleSubmit(new Event("submit"));
+  }
+
+  function resetConversation() {
+    chatHistory = [];
+    const container = document.getElementById("chatMessages");
+    const welcome = document.getElementById("welcomeBox");
+    Array.from(container.children).forEach(ch => {
+      if (ch.id !== "welcomeBox") ch.remove();
+    });
+    if (welcome) welcome.style.display = "block";
+    switchAiTab("chat");
+  }
+
+  function escapeHtml(str) {
+    return String(str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function renderSafeMarkdown(rawText) {
+    const escaped = escapeHtml(rawText || "");
+    const lines = escaped.split("\n");
+    let html = "";
+    let inUl = false;
+    let inOl = false;
+    let inTable = false;
+
+    const closeLists = () => {
+      if (inUl) { html += "</ul>"; inUl = false; }
+      if (inOl) { html += "</ol>"; inOl = false; }
+    };
+    const closeTable = () => {
+      if (inTable) { html += "</tbody></table>"; inTable = false; }
+    };
+
+    const formatInline = (text) => {
+      let out = text
+        .replace(/`([^`]+)`/g, "<code>$1</code>")
+        .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+        .replace(/\*([^*]+)\*/g, "<em>$1</em>");
+      if (jiraBaseUrl) {
+        out = out.replace(/\b([A-Z]{2,10}-\d+)\b/g, (m) => {
+          return `<a href="${jiraBaseUrl}/browse/${m}" target="_blank" rel="noopener">${m}</a>`;
+        });
+      }
+      return out;
+    };
+
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i].trim();
+      if (!line) { closeLists(); closeTable(); continue; }
+
+      if (line.startsWith("|") && line.endsWith("|")) {
+        closeLists();
+        const cells = line.slice(1, -1).split("|").map(c => c.trim());
+        const nextLine = (lines[i + 1] || "").trim();
+        if (!inTable && /^\|?[\s:-]+\|/.test(nextLine)) {
+          html += "<table><thead><tr>" + cells.map(c => `<th>${formatInline(c)}</th>`).join("") + "</tr></thead><tbody>";
+          inTable = true;
+          i++;
+          continue;
+        } else if (inTable) {
+          html += "<tr>" + cells.map(c => `<td>${formatInline(c)}</td>`).join("") + "</tr>";
+          continue;
+        }
+      } else {
+        closeTable();
+      }
+
+      if (line.startsWith("### ")) { closeLists(); html += `<h4>${formatInline(line.slice(4))}</h4>`; }
+      else if (line.startsWith("## ")) { closeLists(); html += `<h3>${formatInline(line.slice(3))}</h3>`; }
+      else if (line.startsWith("# ")) { closeLists(); html += `<h3>${formatInline(line.slice(2))}</h3>`; }
+      else if (/^[-*•]\s+/.test(line)) {
+        if (inOl) { html += "</ol>"; inOl = false; }
+        if (!inUl) { html += "<ul>"; inUl = true; }
+        html += `<li>${formatInline(line.replace(/^[-*•]\s+/, ""))}</li>`;
+      } else if (/^\d+\.\s+/.test(line)) {
+        if (inUl) { html += "</ul>"; inUl = false; }
+        if (!inOl) { html += "<ol>"; inOl = true; }
+        html += `<li>${formatInline(line.replace(/^\d+\.\s+/, ""))}</li>`;
+      } else {
+        closeLists();
+        html += `<p>${formatInline(line)}</p>`;
+      }
+    }
+
+    closeLists();
+    closeTable();
+    return html;
+  }
+
+  function appendMessage(role, content, meta = {}) {
+    const welcome = document.getElementById("welcomeBox");
+    if (welcome) welcome.style.display = "none";
+
+    const container = document.getElementById("chatMessages");
+    const row = document.createElement("div");
+    row.className = `msg-row ${role}`;
+
+    const avatar = document.createElement("div");
+    avatar.className = "msg-avatar";
+    avatar.textContent = role === "user" ? userInitial : "✦";
+
+    const bubble = document.createElement("div");
+    bubble.className = "msg-bubble";
+
+    if (role === "assistant") {
+      if (meta.tools_used && meta.tools_used.length > 0) {
+        const toolsBar = document.createElement("div");
+        toolsBar.className = "tools-used-bar";
+        meta.tools_used.forEach(t => {
+          const chip = document.createElement("span");
+          chip.className = "tool-chip";
+          const label = TOOL_LABELS[t.name] || t.name;
+          chip.title = t.summary || "";
+          chip.textContent = `🔧 ${label}${t.summary ? `: ${t.summary}` : ""}`;
+          toolsBar.appendChild(chip);
+        });
+        bubble.appendChild(toolsBar);
+      }
+
+      const bodyDiv = document.createElement("div");
+      bodyDiv.className = "md-body";
+      bodyDiv.innerHTML = renderSafeMarkdown(content);
+      bubble.appendChild(bodyDiv);
+
+      const footer = document.createElement("div");
+      footer.className = "msg-footer";
+
+      const leftInfo = document.createElement("div");
+      leftInfo.style.display = "flex";
+      leftInfo.style.alignItems = "center";
+      leftInfo.style.gap = "6px";
+      leftInfo.style.flexWrap = "wrap";
+
+      const modelSpan = document.createElement("span");
+      modelSpan.textContent = meta.model ? `Gemini · ${meta.model}` : "Agente IA";
+      leftInfo.appendChild(modelSpan);
+
+      if (meta.usage) {
+        const u = meta.usage;
+        const tokTag = document.createElement("span");
+        if (u.cache_hit) {
+          tokTag.className = "usage-tag eco-saved";
+          tokTag.textContent = `⚡ Caché · 0 tok · $0.0000 (ahorrados ~${formatTokens(u.saved_tokens)} tok)`;
+        } else {
+          tokTag.className = "usage-tag";
+          tokTag.textContent = `${formatTokens(u.total_tokens)} tok (${formatTokens(u.prompt_tokens)} in / ${formatTokens(u.output_tokens)} out) · ${formatUsd(u.estimated_cost_usd)}`;
+        }
+        leftInfo.appendChild(tokTag);
+
+        if (!u.cache_hit && u.saved_tokens > 0) {
+          const ecoTag = document.createElement("span");
+          ecoTag.className = "usage-tag eco-saved";
+          ecoTag.textContent = `🌿 -${formatTokens(u.saved_tokens)} tok`;
+          leftInfo.appendChild(ecoTag);
+        }
+      }
+
+      const copyBtn = document.createElement("button");
+      copyBtn.type = "button";
+      copyBtn.className = "btn-copy-msg";
+      copyBtn.textContent = "📋 Copiar";
+      copyBtn.onclick = () => {
+        navigator.clipboard.writeText(content);
+        copyBtn.textContent = "✅ Copiado";
+        setTimeout(() => { copyBtn.textContent = "📋 Copiar"; }, 1800);
+      };
+
+      footer.appendChild(leftInfo);
+      footer.appendChild(copyBtn);
+      bubble.appendChild(footer);
+    } else {
+      bubble.textContent = content;
+    }
+
+    row.appendChild(avatar);
+    row.appendChild(bubble);
+    container.appendChild(row);
+    container.scrollTop = container.scrollHeight;
+  }
+
+  function showThinkingIndicator() {
+    const container = document.getElementById("chatMessages");
+    const row = document.createElement("div");
+    row.id = "thinkingRow";
+    row.className = "msg-row assistant";
+    row.innerHTML = `
+      <div class="msg-avatar">✦</div>
+      <div class="msg-bubble" style="display: flex; align-items: center; gap: 12px;">
+        <div class="typing-dots"><span></span><span></span><span></span></div>
+        <span style="font-size: 0.86rem; color: var(--muted);">Consultando métricas del Helpdesk y analizando con Gemini...</span>
+      </div>
+    `;
+    container.appendChild(row);
+    container.scrollTop = container.scrollHeight;
+  }
+
+  function removeThinkingIndicator() {
+    document.getElementById("thinkingRow")?.remove();
+  }
+
+  async function handleSubmit(event) {
+    event.preventDefault();
+    if (isSending) return;
+
+    const input = document.getElementById("chatInput");
+    const message = input.value.trim();
+    if (!message) return;
+
+    isSending = true;
+    document.getElementById("btnSend").disabled = true;
+    document.getElementById("btnSendText").textContent = "Pensando...";
+
+    appendMessage("user", message);
+    input.value = "";
+    input.style.height = "auto";
+    showThinkingIndicator();
+
+    let contractOverrides = {};
+    try {
+      const saved = localStorage.getItem("contract_bag_overrides");
+      if (saved) contractOverrides = JSON.parse(saved);
+    } catch (e) {}
+
+    const ecoMode = document.getElementById("ecoModeToggle")?.checked ?? true;
+
+    try {
+      const res = await fetch("/api/ai/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          message,
+          history: chatHistory,
+          contract_overrides: contractOverrides,
+          eco_mode: ecoMode,
+          use_cache: ecoMode
+        })
+      });
+
+      const data = await res.json();
+      removeThinkingIndicator();
+
+      if (!res.ok) {
+        appendMessage("assistant", `⚠️ **No se pudo completar la consulta:**\n\n${data.detail || res.statusText}`, { model: "Error" });
+      } else {
+        chatHistory.push({ role: "user", content: message });
+        chatHistory.push({ role: "model", content: data.reply });
+        appendMessage("assistant", data.reply, {
+          tools_used: data.tools_used || [],
+          model: data.model,
+          usage: data.usage || null
+        });
+        // Actualizar en vivo el medidor y los gráficos de tokens/facturación
+        loadUsageStats(currentUsageDays);
+      }
+    } catch (err) {
+      removeThinkingIndicator();
+      appendMessage("assistant", `⚠️ **Error de red:** ${err.message}`, { model: "Error" });
+    } finally {
+      isSending = false;
+      document.getElementById("btnSend").disabled = false;
+      document.getElementById("btnSendText").textContent = "Enviar";
+      input.focus();
+    }
+  }
+</script>
+{% endblock %}

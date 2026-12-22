@@ -7,16 +7,161 @@ from __future__ import annotations
 
 from datetime import datetime
 import logging
+import re
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from app.core.config import get_settings
 from app.services.jira import JiraClient
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
+APP_TZ = ZoneInfo(settings.app_timezone)
 
 ORG_FIELD = settings.jira_organization_field_id or "customfield_10002"
 CLIENT_FIELD = "customfield_10495"
+APPROVERS_FIELD = "customfield_10003"
+
+
+def _get_current_jira_account_id(jira: JiraClient) -> str | None:
+    """Obtiene y cachea en la instancia el accountId del usuario autenticado en Jira API."""
+    cached = getattr(jira, "_cached_myself_account_id", None)
+    if cached:
+        return cached
+    try:
+        resp = jira.session.get(f"{jira.base_url}/rest/api/3/myself", timeout=15)
+        if resp.ok:
+            acc_id = resp.json().get("accountId")
+            if acc_id:
+                setattr(jira, "_cached_myself_account_id", acc_id)
+                return acc_id
+    except Exception as exc:
+        logger.warning("No se pudo obtener /myself en Jira: %s", exc)
+    return None
+
+
+def _get_pending_jsm_approval(jira: JiraClient, issue_key: str) -> tuple[dict[str, Any] | None, str | None]:
+    """
+    Consulta la API de aprobaciones de JSM para un ticket y retorna
+    (aprobacion_pendiente, mensaje_error).
+    """
+    ap_url = f"{jira.base_url}/rest/servicedeskapi/request/{issue_key}/approval"
+    resp = jira.session.get(ap_url, timeout=15)
+    if not resp.ok:
+        if resp.status_code == 404 and "vpOriginMissing" in resp.text:
+            return None, "El ticket no tiene Tipo de Solicitud de portal JSM configurado (vpOriginMissing); no admite aprobación JSM."
+        return None, f"Error consultando aprobaciones JSM ({resp.status_code}): {resp.text[:220]}"
+
+    values = resp.json().get("values") or []
+    pending = next((v for v in values if (v.get("finalDecision") or "").lower() == "pending"), None)
+    if not pending:
+        return None, "El ticket no tiene ninguna aprobación JSM pendiente actualmente."
+    return pending, None
+
+
+def _format_seconds_human(seconds: int | None) -> str:
+    """Convierte segundos a formato legible tipo '1h 30m' o '45m'."""
+    sec = int(seconds or 0)
+    if sec <= 0:
+        return "0m"
+    total_mins = sec // 60
+    hours, mins = divmod(total_mins, 60)
+    if hours > 0 and mins > 0:
+        return f"{hours}h {mins}m"
+    if hours > 0:
+        return f"{hours}h"
+    return f"{mins}m"
+
+
+def _parse_duration_to_seconds(raw: Any) -> tuple[int, str]:
+    """
+    Parsea duraciones tipo Jira ('30m', '1h', '1h 30m', '1d 2h', '45min')
+    o números decimales en horas ('0.5', '1.5', '2') a (segundos, etiqueta_legible).
+    """
+    if raw is None:
+        return 0, "0m"
+    if isinstance(raw, (int, float)):
+        sec = int(round(float(raw) * 3600))
+        return sec, _format_seconds_human(sec)
+
+    text = str(raw).strip().lower().replace(",", ".")
+    if not text:
+        return 0, "0m"
+
+    # Número puro -> se interpreta como horas (ej: "1.5" = 1h 30m, "0.5" = 30m)
+    if re.fullmatch(r"\d+(\.\d+)?", text):
+        sec = int(round(float(text) * 3600))
+        return sec, _format_seconds_human(sec)
+
+    # Formato con unidades: w, d, h, m / min / hrs / horas
+    pattern = re.findall(r"(\d+(?:\.\d+)?)\s*(w|sem|d|dias?|h|hrs?|horas?|m|min|mins?)\b", text)
+    if not pattern:
+        return 0, "0m"
+
+    total_seconds = 0.0
+    for num_str, unit in pattern:
+        val = float(num_str)
+        if unit in ("w", "sem"):
+            total_seconds += val * 5 * 8 * 3600
+        elif unit.startswith("d"):
+            total_seconds += val * 8 * 3600
+        elif unit.startswith("h"):
+            total_seconds += val * 3600
+        elif unit.startswith("m"):
+            total_seconds += val * 60
+
+    sec_int = int(round(total_seconds))
+    return sec_int, _format_seconds_human(sec_int)
+
+
+def _resolve_worklog_started(issue_key: str, params: dict[str, Any]) -> str:
+    """Genera el campo 'started' en formato exacto Jira Cloud (YYYY-MM-DDTHH:MM:SS.000-0300)."""
+    mode = str(params.get("started_mode") or "now").strip().lower()
+    ticket_ctx = (params.get("ticket_context") or {}).get(issue_key, {})
+
+    if mode == "ticket_created":
+        created_raw = ticket_ctx.get("created")
+        if created_raw:
+            try:
+                # Jira ISO ej: '2026-11-15T14:22:01.000-0300' o '2026-11-15T17:22:01.000+0000'
+                norm = str(created_raw).replace("Z", "+00:00")
+                if re.search(r"[+-]\d{4}$", norm):
+                    norm = norm[:-2] + ":" + norm[-2:]
+                dt = datetime.fromisoformat(norm).astimezone(APP_TZ)
+                return dt.strftime("%Y-%m-%dT%H:%M:%S.000%z")
+            except Exception:
+                pass
+
+    if mode == "custom":
+        custom_val = str(params.get("started_custom") or "").strip()
+        if custom_val:
+            try:
+                if len(custom_val) == 10:  # YYYY-MM-DD
+                    dt = datetime.strptime(custom_val, "%Y-%m-%d").replace(hour=9, minute=0, tzinfo=APP_TZ)
+                else:
+                    dt = datetime.fromisoformat(custom_val[:16]).replace(tzinfo=APP_TZ)
+                return dt.strftime("%Y-%m-%dT%H:%M:%S.000%z")
+            except Exception:
+                pass
+
+    return datetime.now(APP_TZ).strftime("%Y-%m-%dT%H:%M:%S.000%z")
+
+
+def _text_to_adf(text: str) -> dict[str, Any]:
+    """Convierte texto plano con saltos de línea a Atlassian Document Format (ADF)."""
+    paragraphs = []
+    for line in text.split("\n"):
+        line_clean = line.strip("\r")
+        if line_clean:
+            paragraphs.append({
+                "type": "paragraph",
+                "content": [{"type": "text", "text": line_clean}],
+            })
+        else:
+            paragraphs.append({"type": "paragraph", "content": []})
+    if not paragraphs:
+        paragraphs = [{"type": "paragraph", "content": [{"type": "text", "text": text}]}]
+    return {"type": "doc", "version": 1, "content": paragraphs}
 
 
 def get_bulk_metadata(jira: JiraClient) -> dict[str, Any]:
@@ -211,7 +356,7 @@ def search_issues_for_bulk(
             jql=jql,
             max_results=batch_size,
             next_page_token=next_token,
-            extra_fields=[ORG_FIELD, CLIENT_FIELD, "labels", "issuetype", "reporter"],
+            extra_fields=[ORG_FIELD, CLIENT_FIELD, "labels", "issuetype", "reporter", "timespent"],
         )
         batch = res.get("issues", [])
         for iss in batch:
@@ -244,6 +389,9 @@ def search_issues_for_bulk(
             st = f.get("status")
             status_name = st.get("name") if (st and isinstance(st, dict)) else (st if st else "Sin Estado")
 
+            # Extraer tiempo registrado actual (timespent en segundos)
+            time_spent_sec = int(f.get("timespent") or 0)
+
             all_issues.append({
                 "key": iss.get("key"),
                 "summary": f.get("summary") or "Sin resumen",
@@ -259,6 +407,8 @@ def search_issues_for_bulk(
                 "issue_type": issue_type_name,
                 "issue_type_id": issue_type_id,
                 "issue_type_icon": issue_type_icon,
+                "time_spent_seconds": time_spent_sec,
+                "time_spent_display": _format_seconds_human(time_spent_sec),
             })
             if len(all_issues) >= limit:
                 break
@@ -368,6 +518,50 @@ def apply_bulk_operation_single(
         elif operation == "transition_status":
             st_label = params.get("status_name") or params.get("transition_id")
             msg = f"[Simulación] Se transicionará el estado a '{st_label}' en {issue_key}"
+        elif operation == "add_worklog":
+            sec, dur_label = _parse_duration_to_seconds(params.get("time_spent"))
+            if sec < 60:
+                return {"key": issue_key, "success": False, "message": "Duración inválida (mínimo 1m, ej: '30m', '1h', '1h 30m').", "dry_run": True}
+            ticket_ctx = (params.get("ticket_context") or {}).get(issue_key, {})
+            if params.get("only_if_empty") and int(ticket_ctx.get("time_spent_seconds") or 0) > 0:
+                existing_lbl = _format_seconds_human(ticket_ctx.get("time_spent_seconds"))
+                return {"key": issue_key, "success": True, "message": f"[Simulación] Omitido {issue_key} porque ya tiene {existing_lbl} registrados.", "dry_run": True}
+            started_iso = _resolve_worklog_started(issue_key, params)
+            raw_cmt = str(params.get("comment") or "").strip()
+            cmt_preview = ""
+            if raw_cmt:
+                interp, _, _ = _interpolate_comment(raw_cmt, issue_key, params, jira)
+                cmt_preview = f" · Nota: \"{interp.replace(chr(10), ' ')[:55]}\""
+            msg = f"[Simulación] Se registrará worklog de {dur_label} ({started_iso[:16].replace('T', ' ')}) en {issue_key}{cmt_preview}"
+        elif operation == "set_original_estimate":
+            sec, dur_label = _parse_duration_to_seconds(params.get("time_spent"))
+            if sec < 60:
+                return {"key": issue_key, "success": False, "message": "Estimación inválida (mínimo 1m, ej: '30m', '1h', '2h').", "dry_run": True}
+            msg = f"[Simulación] Se asignará Estimación Original de {dur_label} en {issue_key}"
+        elif operation == "approve_ticket":
+            decision = str(params.get("decision") or "approve").strip().lower()
+            action_lbl = "APROBARÁ" if decision == "approve" else "RECHAZARÁ"
+            auto_add = bool(params.get("auto_add_approver", False))
+            pending, err = _get_pending_jsm_approval(jira, issue_key)
+            if err:
+                return {"key": issue_key, "success": False, "message": f"[Simulación] {err}", "dry_run": True}
+            ap_name = pending.get("name") or "Aprobación"
+            can_answer = bool(pending.get("canAnswerApproval", False))
+            approvers_names = [
+                (a.get("approver") or {}).get("displayName") or (a.get("approver") or {}).get("emailAddress") or "Desconocido"
+                for a in (pending.get("approvers") or [])
+            ]
+            if can_answer:
+                msg = f"[Simulación] Se {action_lbl} '{ap_name}' (#{pending.get('id')}) en {issue_key} (tienes permiso directo)."
+            elif auto_add:
+                msg = f"[Simulación] Se agregará tu usuario a Approvers y luego se {action_lbl} '{ap_name}' (#{pending.get('id')}) en {issue_key} (aprobadores actuales: {', '.join(approvers_names) or 'Ninguno'})."
+            else:
+                return {
+                    "key": issue_key,
+                    "success": False,
+                    "message": f"[Simulación] No eres aprobador en {issue_key} (actuales: {', '.join(approvers_names) or 'Ninguno'}). Activa 'Agregarme como aprobador automáticamente' si eres admin.",
+                    "dry_run": True,
+                }
         return {"key": issue_key, "success": True, "message": msg, "dry_run": True}
 
     # EJECUCIÓN REAL
@@ -558,6 +752,126 @@ def apply_bulk_operation_single(
             if resp.status_code in (200, 204):
                 return {"key": issue_key, "success": True, "message": f"Estado cambiado a '{target_status or transition_id}' con éxito."}
             return {"key": issue_key, "success": False, "message": f"Error Jira {resp.status_code}: {resp.text}"}
+
+        elif operation == "add_worklog":
+            sec, dur_label = _parse_duration_to_seconds(params.get("time_spent"))
+            if sec < 60:
+                return {"key": issue_key, "success": False, "message": "Duración inválida (mínimo 1m, ej: '30m', '1h', '1h 30m')."}
+
+            ticket_ctx = (params.get("ticket_context") or {}).get(issue_key, {})
+            if params.get("only_if_empty") and int(ticket_ctx.get("time_spent_seconds") or 0) > 0:
+                existing_lbl = _format_seconds_human(ticket_ctx.get("time_spent_seconds"))
+                return {"key": issue_key, "success": True, "message": f"Omitido: el ticket ya tenía {existing_lbl} registrados."}
+
+            started_iso = _resolve_worklog_started(issue_key, params)
+            wl_payload: dict[str, Any] = {
+                "timeSpentSeconds": sec,
+                "started": started_iso,
+            }
+
+            raw_cmt = str(params.get("comment") or "").strip()
+            if raw_cmt:
+                interp_cmt, _, _ = _interpolate_comment(raw_cmt, issue_key, params, jira)
+                wl_payload["comment"] = _text_to_adf(interp_cmt)
+
+            wl_url = f"{jira.base_url}/rest/api/3/issue/{issue_key}/worklog"
+            resp = jira.session.post(wl_url, json=wl_payload, timeout=25)
+            if resp.status_code in (200, 201):
+                return {"key": issue_key, "success": True, "message": f"Tiempo registrado ({dur_label}) el {started_iso[:16].replace('T', ' ')} con éxito."}
+            return {"key": issue_key, "success": False, "message": f"Error Jira {resp.status_code}: {resp.text}"}
+
+        elif operation == "set_original_estimate":
+            sec, dur_label = _parse_duration_to_seconds(params.get("time_spent"))
+            if sec < 60:
+                return {"key": issue_key, "success": False, "message": "Estimación inválida (mínimo 1m, ej: '30m', '1h', '2h')."}
+
+            payload = {"fields": {"timetracking": {"originalEstimate": dur_label}}}
+            resp = jira.session.put(url, json=payload, timeout=25)
+            if resp.status_code in (200, 204):
+                return {"key": issue_key, "success": True, "message": f"Estimación original asignada a '{dur_label}' con éxito."}
+            return {"key": issue_key, "success": False, "message": f"Error Jira {resp.status_code}: {resp.text}"}
+
+        elif operation == "approve_ticket":
+            decision = str(params.get("decision") or "approve").strip().lower()
+            if decision not in ("approve", "decline"):
+                return {"key": issue_key, "success": False, "message": f"Decisión inválida: '{decision}'. Usa 'approve' o 'decline'."}
+
+            auto_add = bool(params.get("auto_add_approver", False))
+            pending, err = _get_pending_jsm_approval(jira, issue_key)
+            if err:
+                return {"key": issue_key, "success": False, "message": err}
+
+            approval_id = str(pending.get("id"))
+            ap_name = pending.get("name") or "Aprobación"
+            can_answer = bool(pending.get("canAnswerApproval", False))
+
+            # Si el usuario actual no figura en Approvers y activó auto_add_approver, agregarlo a customfield_10003
+            added_self = False
+            if not can_answer and auto_add:
+                my_acc_id = _get_current_jira_account_id(jira)
+                if not my_acc_id:
+                    return {"key": issue_key, "success": False, "message": "No se pudo determinar tu accountId en Jira para agregarte como aprobador."}
+
+                # Obtener lista actual de customfield_10003 para no sobrescribir los aprobadores existentes
+                iss_resp = jira.session.get(f"{url}?fields={APPROVERS_FIELD}", timeout=15)
+                current_approvers = []
+                if iss_resp.ok:
+                    raw_ap = (iss_resp.json().get("fields") or {}).get(APPROVERS_FIELD) or []
+                    for u in raw_ap:
+                        if isinstance(u, dict) and u.get("accountId"):
+                            current_approvers.append({"accountId": u["accountId"]})
+
+                if not any(u["accountId"] == my_acc_id for u in current_approvers):
+                    current_approvers.append({"accountId": my_acc_id})
+                    put_resp = jira.session.put(url, json={"fields": {APPROVERS_FIELD: current_approvers}}, timeout=20)
+                    if put_resp.status_code not in (200, 204):
+                        return {
+                            "key": issue_key,
+                            "success": False,
+                            "message": f"No se pudo agregarte a Approvers ({put_resp.status_code}): {put_resp.text[:200]}",
+                        }
+                    added_self = True
+
+                # Re-consultar la aprobación JSM para verificar canAnswerApproval
+                pending2, err2 = _get_pending_jsm_approval(jira, issue_key)
+                if err2:
+                    return {"key": issue_key, "success": False, "message": err2}
+                approval_id = str(pending2.get("id"))
+                can_answer = bool(pending2.get("canAnswerApproval", False))
+
+            if not can_answer:
+                approvers_names = [
+                    (a.get("approver") or {}).get("displayName") or (a.get("approver") or {}).get("emailAddress") or "Desconocido"
+                    for a in (pending.get("approvers") or [])
+                ]
+                return {
+                    "key": issue_key,
+                    "success": False,
+                    "message": f"No tienes permiso para responder '{ap_name}' en {issue_key} (aprobadores actuales: {', '.join(approvers_names) or 'Ninguno'}).",
+                }
+
+            # Responder la aprobación JSM
+            ans_url = f"{jira.base_url}/rest/servicedeskapi/request/{issue_key}/approval/{approval_id}"
+            ans_resp = jira.session.post(ans_url, json={"decision": decision}, timeout=25)
+            if ans_resp.status_code not in (200, 201, 204):
+                return {"key": issue_key, "success": False, "message": f"Error Jira JSM {ans_resp.status_code}: {ans_resp.text[:220]}"}
+
+            # Comentario opcional tras aprobar/rechazar
+            raw_cmt = str(params.get("comment") or "").strip()
+            cmt_note = ""
+            if raw_cmt:
+                interp_cmt, is_internal, _ = _interpolate_comment(raw_cmt, issue_key, params, jira)
+                cmt_payload = {
+                    "body": _text_to_adf(interp_cmt),
+                    "properties": [{"key": "sd.public.comment", "value": {"internal": is_internal}}],
+                }
+                c_resp = jira.session.post(f"{url}/comment", json=cmt_payload, timeout=20)
+                if c_resp.status_code in (200, 201):
+                    cmt_note = " + comentario registrado"
+
+            verb = "Aprobado" if decision == "approve" else "Rechazado"
+            extra = " (auto-agregado como aprobador)" if added_self else ""
+            return {"key": issue_key, "success": True, "message": f"{verb} con éxito en '{ap_name}'{extra}{cmt_note}."}
 
         else:
             return {"key": issue_key, "success": False, "message": f"Operación no soportada: {operation}"}

@@ -12,7 +12,7 @@ from app.schemas import (
     OrganizationResponse, OverviewReport, SeriesPoint, WeeklyReportRow, AgentReportRow,
     ClientReportRow, ClientDetailReport, OrganizationReportRow, OrganizationDetailReport,
     TicketClientOption, ServiceLevelRow, TicketClientDetailReport, ClientTicketRow,
-    AgentDetailReport, SettingsUpdateSchema, TelegramTestSchema, EmailTestSchema,
+    AgentDetailReport, SettingsUpdateSchema, TelegramTestSchema, EmailTestSchema, GeminiTestSchema,
     ClientCompanyResponse, ClientCompanyCreate, CompanyInformerCreate, CompanyInformerResponse,
     VisitTicketCreate, VisitTicketUpdate, HoursConsumptionReport, VisitsReport
 )
@@ -37,8 +37,16 @@ from app.services.reports import (
     build_visits_report,
     build_bi_dashboard_data,
 )
-from app.services.pdf_report import generate_hours_consumption_pdf, generate_visits_report_pdf
+from app.services.pdf_report import (
+    generate_annual_executive_pdf,
+    generate_hours_consumption_pdf,
+    generate_visits_report_pdf,
+)
+from app.services.annual_report import build_annual_executive_report
 from app.services.sync import sync_from_jira, sync_single_issue_by_key
+from app.services.service_health import calculate_service_health
+from pydantic import BaseModel
+from typing import Any
 from app.models import Agent, Client, Organization, ClientCompany, CompanyInformer, JiraIssue
 from sqlalchemy import select, and_
 
@@ -389,6 +397,54 @@ def reports_hours_consumption_pdf(
     )
 
 
+class ServiceHealthPayload(BaseModel):
+    from_date: date | None = None
+    to_date: date | None = None
+    client_text: str | None = None
+    agent_id: int | None = None
+    project_key: str | None = None
+    contract_overrides: dict[str, Any] | None = None
+
+
+@router.get("/service-health")
+def api_get_service_health(
+    from_date: date | None = Query(None),
+    to_date: date | None = Query(None),
+    client_text: str | None = Query(None),
+    agent_id: int | None = Query(None),
+    project_key: str | None = Query(None),
+    db: Session = Depends(get_db),
+):
+    end = to_date or date.today()
+    start = from_date or end.replace(day=1)
+    return calculate_service_health(
+        db,
+        start_date=start,
+        end_date=end,
+        client_text=client_text,
+        agent_id=agent_id,
+        project_key=project_key,
+    )
+
+
+@router.post("/service-health")
+def api_post_service_health(
+    payload: ServiceHealthPayload,
+    db: Session = Depends(get_db),
+):
+    end = payload.to_date or date.today()
+    start = payload.from_date or end.replace(day=1)
+    return calculate_service_health(
+        db,
+        start_date=start,
+        end_date=end,
+        client_text=payload.client_text,
+        agent_id=payload.agent_id,
+        project_key=payload.project_key,
+        contract_overrides=payload.contract_overrides,
+    )
+
+
 @router.get("/reports/visits", response_model=VisitsReport)
 def reports_visits(
     from_date: date = Query(...),
@@ -499,6 +555,8 @@ def update_settings(payload: SettingsUpdateSchema):
         "SMTP_PASSWORD": payload.smtp_password,
         "EMAIL_FROM": payload.email_from,
         "EMAIL_TO": payload.email_to,
+        "GEMINI_API_KEY": payload.gemini_api_key,
+        "GEMINI_MODEL": payload.gemini_model,
     }
 
     try:
@@ -536,6 +594,8 @@ def update_settings(payload: SettingsUpdateSchema):
         with open(env_path, "w", encoding="utf-8") as f:
             f.writelines(new_lines)
 
+        get_settings.cache_clear()
+
         # Tocar app/main.py para gatillar la recarga automática de Uvicorn
         main_py_path = "app/main.py"
         if os.path.exists(main_py_path):
@@ -558,6 +618,16 @@ def test_telegram(payload: TelegramTestSchema):
         return {"status": "ok"}
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Error al enviar por Telegram: {str(e)}")
+
+
+@router.post("/settings/test-gemini")
+def test_gemini(payload: GeminiTestSchema):
+    from app.services.ai_agent import test_gemini_connection
+    try:
+        result = test_gemini_connection(payload.gemini_api_key, payload.gemini_model)
+        return {"status": "ok", **result}
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Error al conectar con Gemini: {str(e)}")
 
 
 @router.post("/settings/test-email")
@@ -1210,4 +1280,28 @@ def update_visit_ticket(key: str, payload: VisitTicketUpdate, db: Session = Depe
             except Exception:
                 detail = f"JIRA Response: {e.response.text}"
         raise HTTPException(status_code=400, detail=f"Error al actualizar ticket en JIRA: {detail}")
+
+
+@router.get("/reports/annual")
+def annual_executive_report(
+    year: int | None = Query(None, ge=2020, le=2100),
+    db: Session = Depends(get_db),
+):
+    return build_annual_executive_report(db, year=year)
+
+
+@router.get("/reports/annual/pdf")
+def annual_executive_report_pdf(
+    year: int | None = Query(None, ge=2020, le=2100),
+    db: Session = Depends(get_db),
+):
+    report_data = build_annual_executive_report(db, year=year)
+    pdf_bytes = generate_annual_executive_pdf(report_data)
+    filename = f"Informe_Ejecutivo_Anual_Helpdesk_{report_data['year']}.pdf"
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
 

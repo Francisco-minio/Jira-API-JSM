@@ -206,3 +206,40 @@ def bulk_operations(request: Request, current_user: Optional[User] = Depends(get
         },
     )
 
+
+@router.get("/service-health", response_class=HTMLResponse)
+def service_health(request: Request, current_user: Optional[User] = Depends(get_current_user_optional)):
+    redir = _require_user(current_user)
+    if redir:
+        return redir
+
+    end = date.today()
+    start = end.replace(day=1)
+    return templates.TemplateResponse(
+        request=request,
+        name="service_health.html",
+        context={
+            "default_from": start.isoformat(),
+            "default_to": end.isoformat(),
+            "jira_base_url": settings.jira_base_url,
+            "current_user": current_user,
+        },
+    )
+
+
+@router.get("/ai-agent", response_class=HTMLResponse)
+def ai_agent_page(request: Request, current_user: Optional[User] = Depends(get_current_user_optional)):
+    redir = _require_user(current_user)
+    if redir:
+        return redir
+
+    return templates.TemplateResponse(
+        request=request,
+        name="ai_agent.html",
+        context={
+            "jira_base_url": settings.jira_base_url,
+            "current_user": current_user,
+            "gemini_model": settings.gemini_model,
+        },
+    )
+

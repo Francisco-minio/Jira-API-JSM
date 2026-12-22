@@ -49,6 +49,10 @@ class Settings(BaseSettings):
     email_from: str = ""
     email_to: str = ""
 
+    # Agente de IA (Google Gemini)
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-3.5-flash-lite"
+
 
 @lru_cache
 def get_settings() -> Settings:

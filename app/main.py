@@ -10,6 +10,7 @@ from app.core.config import get_settings
 from app.core.scheduler import shutdown_scheduler, start_scheduler
 from app.core.security import init_admin_user
 from app.db import Base, SessionLocal, engine
+from app.routers.ai import router as ai_router
 from app.routers.api import router as api_router
 from app.routers.auth import router as auth_router
 from app.routers.bulk import router as bulk_router
@@ -53,6 +54,7 @@ app.include_router(oauth_router)
 app.include_router(web_router)
 app.include_router(api_router)
 app.include_router(bulk_router)
+app.include_router(ai_router)
 
 # Montar el servidor MCP vía SSE (limpio sin anidaciones):
 # Expone directamente:
