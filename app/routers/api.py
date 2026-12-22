@@ -45,7 +45,7 @@ from app.services.pdf_report import (
 from app.services.annual_report import build_annual_executive_report
 from app.services.sync import sync_from_jira, sync_single_issue_by_key
 from app.services.service_health import calculate_service_health
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 from typing import Any
 from app.models import Agent, Client, Organization, ClientCompany, CompanyInformer, JiraIssue
 from sqlalchemy import select, and_
@@ -405,6 +405,22 @@ class ServiceHealthPayload(BaseModel):
     project_key: str | None = None
     contract_overrides: dict[str, Any] | None = None
 
+    @field_validator("from_date", "to_date", mode="before")
+    @classmethod
+    def _empty_date_to_none(cls, v: Any):
+        if v is None:
+            return None
+        if isinstance(v, str) and not v.strip():
+            return None
+        return v
+
+    @field_validator("contract_overrides", mode="before")
+    @classmethod
+    def _normalize_overrides(cls, v: Any):
+        if not isinstance(v, dict):
+            return {}
+        return v
+
 
 @router.get("/service-health")
 def api_get_service_health(
@@ -417,6 +433,8 @@ def api_get_service_health(
 ):
     end = to_date or date.today()
     start = from_date or end.replace(day=1)
+    if start > end:
+        start, end = end, start
     return calculate_service_health(
         db,
         start_date=start,
@@ -434,6 +452,8 @@ def api_post_service_health(
 ):
     end = payload.to_date or date.today()
     start = payload.from_date or end.replace(day=1)
+    if start > end:
+        start, end = end, start
     return calculate_service_health(
         db,
         start_date=start,

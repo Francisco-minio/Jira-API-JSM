@@ -696,15 +696,22 @@
   }
 
   async function fetchHealthData() {
-    const fromDate = document.getElementById("fromDate").value;
-    const toDate = document.getElementById("toDate").value;
+    const rawFrom = (document.getElementById("fromDate").value || "").trim();
+    const rawTo = (document.getElementById("toDate").value || "").trim();
+    const fromDate = /^\d{4}-\d{2}-\d{2}$/.test(rawFrom) ? rawFrom : null;
+    const toDate = /^\d{4}-\d{2}-\d{2}$/.test(rawTo) ? rawTo : null;
     const client = document.getElementById("filterClient").value.trim() || null;
 
     // Recuperar overrides de bolsas de localStorage si existen
     let contractOverrides = {};
     try {
       const saved = localStorage.getItem("contract_bag_overrides");
-      if (saved) contractOverrides = JSON.parse(saved);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+          contractOverrides = parsed;
+        }
+      }
     } catch (e) {}
 
     try {
@@ -720,7 +727,11 @@
       });
 
       if (!res.ok) {
-        alert("Error al calcular salud del servicio: " + res.statusText);
+        const errBody = await res.json().catch(() => ({}));
+        const detail = typeof errBody.detail === "string"
+          ? errBody.detail
+          : (errBody.detail ? JSON.stringify(errBody.detail) : res.statusText);
+        alert("Error al calcular salud del servicio: " + detail);
         return;
       }
 
