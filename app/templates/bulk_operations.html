@@ -764,13 +764,33 @@ Soporte TI`
     tpl_internal: {
       type: "internal",
       body: `[NOTA INTERNA - SEGUIMIENTO {fecha}]
-Ticket: {ticket}
-Informador: {informador}
+Ticket: {ticket} | Estado: {estado} | Prioridad: {prioridad}
+Cliente: {cliente} | Informador: {informador}
+Técnico asignado: {tecnico}
+Atraso / SLA: {atraso}
+Backlog: {backlog}
 
 Se realiza revisión técnica y seguimiento masivo del requerimiento.
-Queda registrado para control de gestión y cómputo de horas de soporte.
+Queda registrado para control de gestión y cómputo de horas ({horas_registradas}).
 
 Registrado por: {mi_nombre}`
+    },
+    tpl_backlog_audit: {
+      type: "internal",
+      body: `[AUDITORÍA DE ATRASO Y BACKLOG - {fecha}]
+Ticket: {ticket} ({tipo} · {nivel_servicio})
+Cliente: {cliente} | Organización: {organizacion}
+Técnico asignado: {tecnico}
+Estado actual: {estado} | Prioridad: {prioridad}
+Creado: {fecha_creacion} | Vencimiento: {fecha_vencimiento} | Últ. movimiento: {ultima_actualizacion}
+Antigüedad: {dias_abierto} | Sin movimiento: {dias_sin_movimiento}
+Atraso: {atraso}
+Condición Backlog: {backlog}
+Horas registradas: {horas_registradas}
+
+Acción requerida: revisar vigencia del requerimiento, actualizar avance con {informador} o proceder a cierre/aprobación.
+
+Revisado por: {mi_nombre}`
     }
   };
 
@@ -1068,17 +1088,18 @@ Registrado por: {mi_nombre}`
           </div>
         </div>
 
-        <!-- Selector de 3 Plantillas Personalizadas -->
+        <!-- Selector de Plantillas Personalizadas -->
         <div class="field" style="margin-bottom: 14px;">
           <label for="commentTemplateSelect" style="display: flex; justify-content: space-between;">
             <span>Cargar Plantilla Prediseñada</span>
-            <span style="font-size: 0.75rem; color: var(--accent); font-weight: 600;">(3 plantillas listas)</span>
+            <span style="font-size: 0.75rem; color: var(--accent); font-weight: 600;">(4 plantillas listas)</span>
           </label>
           <select id="commentTemplateSelect" onchange="loadCommentTemplate(this.value)">
             <option value="">-- Seleccionar una plantilla prediseñada --</option>
             <option value="tpl_review" selected>📋 1. Actualización de Estado / En Revisión (A Cliente)</option>
             <option value="tpl_info">❓ 2. Solicitud de Información Adicional (A Cliente)</option>
             <option value="tpl_internal">📝 3. Nota Interna de Seguimiento / Auditoría (Interno)</option>
+            <option value="tpl_backlog_audit">🚨 4. Auditoría de Atraso y Backlog Completa (Interno)</option>
           </select>
         </div>
 
@@ -1094,16 +1115,46 @@ Registrado por: {mi_nombre}`
           </div>
         </div>
 
-        <!-- Botones de inserción de variables -->
-        <div class="field" style="margin-bottom: 8px;">
-          <label style="margin-bottom: 4px;">Insertar Variables en el Cursor:</label>
-          <div class="jql-tags" style="margin-top: 0;">
-            <button type="button" class="jql-tag" onclick="insertCommentVariable('{informador}')" title="Nombre o email del informador/cliente">👤 + {informador}</button>
-            <button type="button" class="jql-tag" onclick="insertCommentVariable('{cliente}')" title="Nombre del cliente (customfield_10495)">🏢 + {cliente}</button>
-            <button type="button" class="jql-tag" onclick="insertCommentVariable('{ticket}')" title="Clave del ticket (Ej: MABC-1234)">🎫 + {ticket}</button>
-            <button type="button" class="jql-tag" onclick="insertCommentVariable('{fecha}')" title="Fecha actual (Ej: 27/11/2026)">📅 + {fecha}</button>
-            <button type="button" class="jql-tag" onclick="insertCommentVariable('{mi_nombre}')" title="Tu nombre o firma definida">✍️ + {mi_nombre}</button>
-            <button type="button" class="jql-tag" onclick="insertCommentVariable('{resumen}')" title="Título o resumen del ticket">📄 + {resumen}</button>
+        <!-- Botones de inserción de variables organizados por categoría -->
+        <div class="field" style="margin-bottom: 10px;">
+          <label style="margin-bottom: 6px;">Insertar Variables en el Cursor:</label>
+          <div style="display: flex; flex-direction: column; gap: 7px;">
+            <div>
+              <div style="font-size: 0.7rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 4px;">Personas y Ticket</div>
+              <div class="jql-tags" style="margin-top: 0;">
+                <button type="button" class="jql-tag" onclick="insertCommentVariable('{tecnico}')" title="Nombre del técnico asignado que revisa el ticket" style="border-color: rgba(16, 185, 129, 0.45); color: #34d399;">🛠️ + {tecnico}</button>
+                <button type="button" class="jql-tag" onclick="insertCommentVariable('{informador}')" title="Nombre o email del informador/cliente">👤 + {informador}</button>
+                <button type="button" class="jql-tag" onclick="insertCommentVariable('{cliente}')" title="Nombre del cliente (customfield_10495)">🏢 + {cliente}</button>
+                <button type="button" class="jql-tag" onclick="insertCommentVariable('{organizacion}')" title="Organización(es) JSM del ticket">🏛️ + {organizacion}</button>
+                <button type="button" class="jql-tag" onclick="insertCommentVariable('{ticket}')" title="Clave del ticket (Ej: MABC-1234)">🎫 + {ticket}</button>
+                <button type="button" class="jql-tag" onclick="insertCommentVariable('{resumen}')" title="Título o resumen del ticket">📄 + {resumen}</button>
+                <button type="button" class="jql-tag" onclick="insertCommentVariable('{mi_nombre}')" title="Tu nombre o firma definida">✍️ + {mi_nombre}</button>
+              </div>
+            </div>
+            <div>
+              <div style="font-size: 0.7rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 4px;">Atraso, Backlog y Tiempo</div>
+              <div class="jql-tags" style="margin-top: 0;">
+                <button type="button" class="jql-tag" onclick="insertCommentVariable('{atraso}')" title="Tiempo de atraso respecto a vencimiento o SLA objetivo" style="border-color: rgba(239, 68, 68, 0.45); color: #f87171;">⏰ + {atraso}</button>
+                <button type="button" class="jql-tag" onclick="insertCommentVariable('{backlog}')" title="Clasificación en backlog (activo, antiguo, estancado, pausado)" style="border-color: rgba(251, 191, 36, 0.45); color: #fbbf24;">📦 + {backlog}</button>
+                <button type="button" class="jql-tag" onclick="insertCommentVariable('{dias_abierto}')" title="Antigüedad total desde la creación del ticket">📆 + {dias_abierto}</button>
+                <button type="button" class="jql-tag" onclick="insertCommentVariable('{dias_sin_movimiento}')" title="Días transcurridos desde la última actualización">💤 + {dias_sin_movimiento}</button>
+                <button type="button" class="jql-tag" onclick="insertCommentVariable('{horas_registradas}')" title="Horas ya imputadas en worklogs del ticket">⏱️ + {horas_registradas}</button>
+              </div>
+            </div>
+            <div>
+              <div style="font-size: 0.7rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 4px;">Estado, Clasificación y Fechas</div>
+              <div class="jql-tags" style="margin-top: 0;">
+                <button type="button" class="jql-tag" onclick="insertCommentVariable('{estado}')" title="Estado actual del ticket en Jira">🏷️ + {estado}</button>
+                <button type="button" class="jql-tag" onclick="insertCommentVariable('{prioridad}')" title="Prioridad del ticket">🚦 + {prioridad}</button>
+                <button type="button" class="jql-tag" onclick="insertCommentVariable('{tipo}')" title="Tipo de solicitud (Issue Type)">📌 + {tipo}</button>
+                <button type="button" class="jql-tag" onclick="insertCommentVariable('{nivel_servicio}')" title="Nivel de servicio (L1, L2, L3)">🎯 + {nivel_servicio}</button>
+                <button type="button" class="jql-tag" onclick="insertCommentVariable('{categoria}')" title="Categoría del ticket">🗂️ + {categoria}</button>
+                <button type="button" class="jql-tag" onclick="insertCommentVariable('{fecha}')" title="Fecha actual del comentario">📅 + {fecha}</button>
+                <button type="button" class="jql-tag" onclick="insertCommentVariable('{fecha_creacion}')" title="Fecha de creación del ticket">🗓️ + {fecha_creacion}</button>
+                <button type="button" class="jql-tag" onclick="insertCommentVariable('{fecha_vencimiento}')" title="Fecha límite / vencimiento (duedate)">⏳ + {fecha_vencimiento}</button>
+                <button type="button" class="jql-tag" onclick="insertCommentVariable('{ultima_actualizacion}')" title="Fecha de la última actualización del ticket">🔄 + {ultima_actualizacion}</button>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -1543,6 +1594,24 @@ Registrado por: {mi_nombre}`
     const reporter = (sampleTicket && sampleTicket.reporter) ? sampleTicket.reporter : "Juan Pérez (Cliente)";
     const summary = sampleTicket ? sampleTicket.summary : "Soporte y configuración de acceso VPN";
     const client = (sampleTicket && sampleTicket.client) ? sampleTicket.client : "Poseidonos";
+    const assignee = (sampleTicket && sampleTicket.assignee) ? sampleTicket.assignee : "Wuilliams Gonzalez";
+    const status = (sampleTicket && sampleTicket.status) ? sampleTicket.status : "En Curso";
+    const priority = (sampleTicket && sampleTicket.priority) ? sampleTicket.priority : "Alta";
+    const issueType = (sampleTicket && sampleTicket.issue_type) ? sampleTicket.issue_type : "Asistencia Soporte TI";
+    const serviceLevel = (sampleTicket && sampleTicket.service_level) ? sampleTicket.service_level : "L2";
+    const category = (sampleTicket && sampleTicket.category) ? sampleTicket.category : "Soporte Remoto";
+    const project = (sampleTicket && sampleTicket.project) ? sampleTicket.project : "MABC";
+    const orgs = (sampleTicket && sampleTicket.organizations && sampleTicket.organizations.length > 0)
+      ? sampleTicket.organizations.join(", ")
+      : "Sin organización";
+    const timeSpent = (sampleTicket && sampleTicket.time_spent_display) ? sampleTicket.time_spent_display : "1h 30m";
+    const createdDisp = (sampleTicket && sampleTicket.created_display) ? sampleTicket.created_display : "01/12/2026";
+    const updatedDisp = (sampleTicket && sampleTicket.updated_display) ? sampleTicket.updated_display : "15/12/2026";
+    const dueDisp = (sampleTicket && sampleTicket.due_date_display) ? sampleTicket.due_date_display : "10/12/2026";
+    const daysOpen = (sampleTicket && sampleTicket.days_open_display) ? sampleTicket.days_open_display : "22 días";
+    const daysInactive = (sampleTicket && sampleTicket.days_inactive_display) ? sampleTicket.days_inactive_display : "8 días";
+    const delayDisp = (sampleTicket && sampleTicket.delay_display) ? sampleTicket.delay_display : "13 días de atraso (vencido el 10/12/2026)";
+    const backlogDisp = (sampleTicket && sampleTicket.backlog_status) ? sampleTicket.backlog_status : "Backlog crítico — Antiguo y Estancado (22 días abierto · 8 días sin movimiento)";
     const myName = document.getElementById("opMyNameInput")?.value?.trim() || currentUserName || "Soporte TI";
     const dateStr = document.getElementById("opDateInput")?.value || new Date().toLocaleDateString('es-CL');
 
@@ -1550,22 +1619,91 @@ Registrado por: {mi_nombre}`
       previewKey.textContent = sampleTicket ? `Ticket ${ticketKey}` : "Ejemplo";
     }
 
-    const resolved = raw
-      .replace(/{informador}/g, reporter)
-      .replace(/{reporter}/g, reporter)
-      .replace(/{ticket}/g, ticketKey)
-      .replace(/{clave}/g, ticketKey)
-      .replace(/{key}/g, ticketKey)
-      .replace(/{cliente}/g, client)
-      .replace(/{client}/g, client)
-      .replace(/{fecha}/g, dateStr)
-      .replace(/{date}/g, dateStr)
-      .replace(/{mi_nombre}/g, myName)
-      .replace(/{agent_name}/g, myName)
-      .replace(/{resumen}/g, summary)
-      .replace(/{summary}/g, summary);
+    const replacements = {
+      "{informador}": reporter,
+      "{reporter}": reporter,
+      "{ticket}": ticketKey,
+      "{clave}": ticketKey,
+      "{key}": ticketKey,
+      "{cliente}": client,
+      "{client}": client,
+      "{organizacion}": orgs,
+      "{org}": orgs,
+      "{tecnico}": assignee,
+      "{asignado}": assignee,
+      "{assignee}": assignee,
+      "{estado}": status,
+      "{status}": status,
+      "{prioridad}": priority,
+      "{priority}": priority,
+      "{tipo}": issueType,
+      "{issue_type}": issueType,
+      "{nivel_servicio}": serviceLevel,
+      "{sla_level}": serviceLevel,
+      "{categoria}": category,
+      "{proyecto}": project,
+      "{project}": project,
+      "{horas_registradas}": timeSpent,
+      "{tiempo}": timeSpent,
+      "{fecha}": dateStr,
+      "{date}": dateStr,
+      "{fecha_creacion}": createdDisp,
+      "{creado}": createdDisp,
+      "{ultima_actualizacion}": updatedDisp,
+      "{actualizado}": updatedDisp,
+      "{fecha_vencimiento}": dueDisp,
+      "{vencimiento}": dueDisp,
+      "{duedate}": dueDisp,
+      "{atraso}": delayDisp,
+      "{tiempo_atraso}": delayDisp,
+      "{backlog}": backlogDisp,
+      "{estado_backlog}": backlogDisp,
+      "{dias_abierto}": daysOpen,
+      "{antiguedad}": daysOpen,
+      "{dias_sin_movimiento}": daysInactive,
+      "{inactividad}": daysInactive,
+      "{mi_nombre}": myName,
+      "{agent_name}": myName,
+      "{resumen}": summary,
+      "{summary}": summary
+    };
+
+    let resolved = raw;
+    Object.entries(replacements).forEach(([k, v]) => {
+      resolved = resolved.split(k).join(v);
+    });
 
     previewContent.textContent = resolved;
+  }
+
+  function buildTicketContextMap() {
+    const ticketContext = {};
+    currentIssues.forEach(iss => {
+      ticketContext[iss.key] = {
+        reporter: iss.reporter || "Estimado/a cliente",
+        summary: iss.summary || "",
+        client: iss.client || "",
+        assignee: iss.assignee || "Sin Asignar",
+        status: iss.status || "Sin Estado",
+        priority: iss.priority || "Normal",
+        issue_type: iss.issue_type || "Sin Tipo",
+        project: iss.project || "",
+        service_level: iss.service_level || "Sin nivel",
+        category: iss.category || "Sin categoría",
+        organizations: iss.organizations || [],
+        created: iss.created || "",
+        created_display: iss.created_display || "Sin fecha",
+        updated_display: iss.updated_display || "Sin fecha",
+        due_date_display: iss.due_date_display || "Sin fecha límite",
+        days_open_display: iss.days_open_display || "0 días",
+        days_inactive_display: iss.days_inactive_display || "0 días",
+        delay_display: iss.delay_display || "En plazo",
+        backlog_status: iss.backlog_status || "Backlog activo",
+        time_spent_seconds: Number(iss.time_spent_seconds || 0),
+        time_spent_display: iss.time_spent_display || "0m"
+      };
+    });
+    return ticketContext;
   }
 
   async function confirmAndExecute() {
@@ -1627,18 +1765,7 @@ Registrado por: {mi_nombre}`
       params.only_if_empty = Boolean(document.getElementById("opWorklogOnlyIfEmpty")?.checked);
       params.my_name = currentUserName;
       params.date = new Date().toLocaleDateString('es-CL');
-
-      const ticketContext = {};
-      currentIssues.forEach(iss => {
-        ticketContext[iss.key] = {
-          reporter: iss.reporter || "Estimado/a cliente",
-          summary: iss.summary || "",
-          client: iss.client || "",
-          created: iss.created || "",
-          time_spent_seconds: Number(iss.time_spent_seconds || 0)
-        };
-      });
-      params.ticket_context = ticketContext;
+      params.ticket_context = buildTicketContextMap();
     } else if (op === "set_original_estimate") {
       const dur = document.getElementById("opEstimateDuration")?.value?.trim();
       if (!dur) {
@@ -1653,16 +1780,7 @@ Registrado por: {mi_nombre}`
       params.is_internal = Boolean(document.getElementById("opApprovalCommentInternal")?.checked);
       params.my_name = currentUserName;
       params.date = new Date().toLocaleDateString('es-CL');
-
-      const ticketContext = {};
-      currentIssues.forEach(iss => {
-        ticketContext[iss.key] = {
-          reporter: iss.reporter || "Estimado/a cliente",
-          summary: iss.summary || "",
-          client: iss.client || ""
-        };
-      });
-      params.ticket_context = ticketContext;
+      params.ticket_context = buildTicketContextMap();
     } else if (op === "add_comment") {
       const cmt = document.getElementById("opCommentBody")?.value?.trim();
       if (!cmt) {
@@ -1674,16 +1792,7 @@ Registrado por: {mi_nombre}`
       params.is_internal = isInternal;
       params.my_name = document.getElementById("opMyNameInput")?.value?.trim() || currentUserName;
       params.date = document.getElementById("opDateInput")?.value || new Date().toLocaleDateString('es-CL');
-
-      const ticketContext = {};
-      currentIssues.forEach(iss => {
-        ticketContext[iss.key] = {
-          reporter: iss.reporter || "Estimado/a cliente",
-          summary: iss.summary || "",
-          client: iss.client || ""
-        };
-      });
-      params.ticket_context = ticketContext;
+      params.ticket_context = buildTicketContextMap();
     }
 
     let promptMsg = "";

@@ -5,7 +5,7 @@ Permite filtrar tickets con JQL o filtros estructurados y ejecutar cambios masiv
 """
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 import logging
 import re
 from typing import Any
@@ -19,8 +19,138 @@ settings = get_settings()
 APP_TZ = ZoneInfo(settings.app_timezone)
 
 ORG_FIELD = settings.jira_organization_field_id or "customfield_10002"
-CLIENT_FIELD = "customfield_10495"
+CLIENT_FIELD = settings.jira_client_field_id or "customfield_10495"
+SERVICE_LEVEL_FIELD = settings.jira_service_level_field_id or "customfield_10528"
+CATEGORY_FIELD = settings.jira_categoria_ticket_field_id or "customfield_10396"
 APPROVERS_FIELD = "customfield_10003"
+
+
+def _parse_jira_dt(raw: Any) -> datetime | None:
+    if not raw:
+        return None
+    try:
+        norm = str(raw).strip().replace("Z", "+00:00")
+        if re.search(r"[+-]\d{4}$", norm):
+            norm = norm[:-2] + ":" + norm[-2:]
+        return datetime.fromisoformat(norm).astimezone(APP_TZ)
+    except Exception:
+        return None
+
+
+def _extract_custom_label(raw: Any, default: str = "") -> str:
+    if raw is None:
+        return default
+    if isinstance(raw, str):
+        return raw.strip() or default
+    if isinstance(raw, dict):
+        return str(raw.get("value") or raw.get("name") or raw.get("displayName") or default).strip() or default
+    if isinstance(raw, list):
+        parts = [_extract_custom_label(x, "") for x in raw]
+        joined = ", ".join(p for p in parts if p)
+        return joined or default
+    return str(raw).strip() or default
+
+
+def _plural_days(n: int) -> str:
+    return f"{n} día" if n == 1 else f"{n} días"
+
+
+def _compute_ticket_timing_metrics(fields: dict[str, Any], status_name: str, priority_name: str) -> dict[str, Any]:
+    """Calcula fechas legibles, días abierto, inactividad, atraso y estado en backlog para un ticket."""
+    now_dt = datetime.now(APP_TZ)
+    today = now_dt.date()
+
+    created_dt = _parse_jira_dt(fields.get("created"))
+    updated_dt = _parse_jira_dt(fields.get("updated")) or created_dt
+    resolved_dt = _parse_jira_dt(fields.get("resolutiondate"))
+
+    due_raw = fields.get("duedate")
+    due_d: date | None = None
+    if due_raw:
+        try:
+            due_d = date.fromisoformat(str(due_raw)[:10])
+        except Exception:
+            due_d = None
+
+    st_low = (status_name or "").strip().lower()
+    is_closed = bool(resolved_dt) or any(
+        k in st_low for k in ("cerrado", "resuelto", "cancelado", "finalizado", "done", "closed", "resolved", "terminado", "completado")
+    )
+    is_paused = any(k in st_low for k in ("espera", "aprobaci", "pendiente cliente", "waiting", "approval"))
+
+    ref_dt = resolved_dt if (is_closed and resolved_dt) else now_dt
+    days_open = max(0, int((ref_dt - created_dt).total_seconds() // 86400)) if created_dt else 0
+    days_inactive = max(0, int((now_dt - updated_dt).total_seconds() // 86400)) if updated_dt else 0
+
+    # Objetivo SLA orientativo en días corridos cuando no hay duedate
+    p_low = (priority_name or "").strip().lower()
+    if any(k in p_low for k in ("highest", "crític", "critic", "urgente", "high", "alta")):
+        sla_target_days = 1
+    elif any(k in p_low for k in ("low", "baja", "lowest")):
+        sla_target_days = 3
+    else:
+        sla_target_days = 2
+
+    # Cálculo de atraso legible
+    delay_days = 0
+    if is_closed:
+        if due_d and resolved_dt:
+            diff = (resolved_dt.date() - due_d).days
+            if diff > 0:
+                delay_days = diff
+                delay_label = f"Cerrado con {_plural_days(diff)} de atraso (vencía el {due_d.strftime('%d/%m/%Y')})"
+            else:
+                delay_label = f"Resuelto en plazo ({resolved_dt.strftime('%d/%m/%Y')})"
+        elif resolved_dt:
+            delay_label = f"Resuelto el {resolved_dt.strftime('%d/%m/%Y')}"
+        else:
+            delay_label = f"Cerrado ({status_name})"
+    elif due_d:
+        diff = (today - due_d).days
+        if diff > 0:
+            delay_days = diff
+            delay_label = f"{_plural_days(diff)} de atraso (vencido el {due_d.strftime('%d/%m/%Y')})"
+        elif diff == 0:
+            delay_label = f"Vence hoy ({due_d.strftime('%d/%m/%Y')})"
+        else:
+            delay_label = f"En plazo (vence el {due_d.strftime('%d/%m/%Y')}, faltan {_plural_days(-diff)})"
+    else:
+        excess = days_open - sla_target_days
+        if is_paused:
+            delay_label = f"SLA pausado en '{status_name}' ({_plural_days(days_open)} desde creación)"
+        elif excess > 0:
+            delay_days = excess
+            delay_label = f"{_plural_days(excess)} sobre SLA objetivo ({_plural_days(days_open)} abierto, sin fecha límite)"
+        else:
+            delay_label = f"En plazo ({_plural_days(days_open)} abierto, sin fecha límite)"
+
+    # Clasificación de backlog legible (alineada con Salud del Servicio: >14d antiguo, >=7d estancado)
+    if is_closed:
+        backlog_label = f"Fuera de backlog ({status_name})"
+    elif is_paused:
+        backlog_label = f"Pausado en backlog ({status_name} · {_plural_days(days_open)} abierto · {_plural_days(days_inactive)} sin movimiento)"
+    elif days_open > 14 and days_inactive >= 7:
+        backlog_label = f"Backlog crítico — Antiguo y Estancado ({_plural_days(days_open)} abierto · {_plural_days(days_inactive)} sin movimiento)"
+    elif days_open > 14:
+        backlog_label = f"Backlog antiguo ({_plural_days(days_open)} abierto · {_plural_days(days_inactive)} sin movimiento)"
+    elif days_inactive >= 7:
+        backlog_label = f"Backlog estancado ({_plural_days(days_open)} abierto · {_plural_days(days_inactive)} sin movimiento)"
+    else:
+        backlog_label = f"Backlog activo al día ({_plural_days(days_open)} abierto · {_plural_days(days_inactive)} sin movimiento)"
+
+    return {
+        "created_display": created_dt.strftime("%d/%m/%Y") if created_dt else "Sin fecha",
+        "updated_display": updated_dt.strftime("%d/%m/%Y") if updated_dt else "Sin fecha",
+        "due_date": due_d.isoformat() if due_d else "",
+        "due_date_display": due_d.strftime("%d/%m/%Y") if due_d else "Sin fecha límite",
+        "days_open": days_open,
+        "days_open_display": _plural_days(days_open),
+        "days_inactive": days_inactive,
+        "days_inactive_display": _plural_days(days_inactive),
+        "delay_days": delay_days,
+        "delay_display": delay_label,
+        "backlog_status": backlog_label,
+    }
 
 
 def _get_current_jira_account_id(jira: JiraClient) -> str | None:
@@ -356,7 +486,19 @@ def search_issues_for_bulk(
             jql=jql,
             max_results=batch_size,
             next_page_token=next_token,
-            extra_fields=[ORG_FIELD, CLIENT_FIELD, "labels", "issuetype", "reporter", "timespent"],
+            extra_fields=[
+                ORG_FIELD,
+                CLIENT_FIELD,
+                SERVICE_LEVEL_FIELD,
+                CATEGORY_FIELD,
+                "labels",
+                "issuetype",
+                "reporter",
+                "timespent",
+                "priority",
+                "duedate",
+                "resolutiondate",
+            ],
         )
         batch = res.get("issues", [])
         for iss in batch:
@@ -385,21 +527,33 @@ def search_issues_for_bulk(
             c_val = f.get(CLIENT_FIELD)
             client_name = str(c_val).strip() if (c_val and isinstance(c_val, str)) else ("" if not c_val else str(c_val))
 
-            # Extraer estado
+            # Extraer estado y prioridad
             st = f.get("status")
             status_name = st.get("name") if (st and isinstance(st, dict)) else (st if st else "Sin Estado")
+            prio = f.get("priority") or {}
+            priority_name = prio.get("name") if isinstance(prio, dict) else (str(prio) if prio else "Normal")
+
+            # Extraer nivel de servicio y categoría
+            service_level = _extract_custom_label(f.get(SERVICE_LEVEL_FIELD), "Sin nivel")
+            category_name = _extract_custom_label(f.get(CATEGORY_FIELD), "Sin categoría")
 
             # Extraer tiempo registrado actual (timespent en segundos)
             time_spent_sec = int(f.get("timespent") or 0)
+
+            # Calcular atraso, antigüedad, inactividad y backlog
+            timing = _compute_ticket_timing_metrics(f, status_name, priority_name)
 
             all_issues.append({
                 "key": iss.get("key"),
                 "summary": f.get("summary") or "Sin resumen",
                 "status": status_name,
+                "priority": priority_name,
                 "project": f.get("project", {}).get("name") or f.get("project", {}).get("key") or "",
                 "assignee": f.get("assignee", {}).get("displayName") if f.get("assignee") else "Sin Asignar",
                 "reporter": reporter_name,
                 "client": client_name,
+                "service_level": service_level,
+                "category": category_name,
                 "created": f.get("created"),
                 "updated": f.get("updated"),
                 "labels": f.get("labels") or [],
@@ -409,6 +563,7 @@ def search_issues_for_bulk(
                 "issue_type_icon": issue_type_icon,
                 "time_spent_seconds": time_spent_sec,
                 "time_spent_display": _format_seconds_human(time_spent_sec),
+                **timing,
             })
             if len(all_issues) >= limit:
                 break
@@ -442,27 +597,79 @@ def _interpolate_comment(
     if not reporter:
         reporter = "Estimado/a cliente"
 
-    date_str = str(params.get("date") or datetime.now().strftime("%d/%m/%Y")).strip()
+    date_str = str(params.get("date") or datetime.now(APP_TZ).strftime("%d/%m/%Y")).strip()
     my_name = str(params.get("my_name") or "Soporte TI").strip()
     summary = str(ticket_context.get("summary") or "").strip()
-    client_name = str(ticket_context.get("client") or "").strip()
+    client_name = str(ticket_context.get("client") or "Sin cliente").strip()
+    assignee = str(ticket_context.get("assignee") or "Sin Asignar").strip()
+    status_name = str(ticket_context.get("status") or "Sin Estado").strip()
+    priority_name = str(ticket_context.get("priority") or "Normal").strip()
+    issue_type = str(ticket_context.get("issue_type") or "Sin Tipo").strip()
+    project_name = str(ticket_context.get("project") or "").strip()
+    service_level = str(ticket_context.get("service_level") or "Sin nivel").strip()
+    category_name = str(ticket_context.get("category") or "Sin categoría").strip()
+    orgs_raw = ticket_context.get("organizations") or []
+    org_str = ", ".join(orgs_raw) if isinstance(orgs_raw, list) and orgs_raw else (str(orgs_raw).strip() if orgs_raw else "Sin organización")
+    time_spent = str(ticket_context.get("time_spent_display") or _format_seconds_human(ticket_context.get("time_spent_seconds"))).strip()
+    created_disp = str(ticket_context.get("created_display") or "Sin fecha").strip()
+    updated_disp = str(ticket_context.get("updated_display") or "Sin fecha").strip()
+    due_disp = str(ticket_context.get("due_date_display") or "Sin fecha límite").strip()
+    days_open_disp = str(ticket_context.get("days_open_display") or "0 días").strip()
+    days_inact_disp = str(ticket_context.get("days_inactive_display") or "0 días").strip()
+    delay_disp = str(ticket_context.get("delay_display") or "En plazo").strip()
+    backlog_disp = str(ticket_context.get("backlog_status") or "Backlog activo").strip()
 
-    interpolated = (
-        raw_body
-        .replace("{informador}", reporter)
-        .replace("{reporter}", reporter)
-        .replace("{ticket}", issue_key)
-        .replace("{clave}", issue_key)
-        .replace("{key}", issue_key)
-        .replace("{cliente}", client_name)
-        .replace("{client}", client_name)
-        .replace("{fecha}", date_str)
-        .replace("{date}", date_str)
-        .replace("{mi_nombre}", my_name)
-        .replace("{agent_name}", my_name)
-        .replace("{resumen}", summary)
-        .replace("{summary}", summary)
-    )
+    replacements = {
+        "{informador}": reporter,
+        "{reporter}": reporter,
+        "{ticket}": issue_key,
+        "{clave}": issue_key,
+        "{key}": issue_key,
+        "{cliente}": client_name,
+        "{client}": client_name,
+        "{organizacion}": org_str,
+        "{org}": org_str,
+        "{tecnico}": assignee,
+        "{asignado}": assignee,
+        "{assignee}": assignee,
+        "{estado}": status_name,
+        "{status}": status_name,
+        "{prioridad}": priority_name,
+        "{priority}": priority_name,
+        "{tipo}": issue_type,
+        "{issue_type}": issue_type,
+        "{nivel_servicio}": service_level,
+        "{sla_level}": service_level,
+        "{categoria}": category_name,
+        "{proyecto}": project_name,
+        "{project}": project_name,
+        "{horas_registradas}": time_spent,
+        "{tiempo}": time_spent,
+        "{fecha}": date_str,
+        "{date}": date_str,
+        "{fecha_creacion}": created_disp,
+        "{creado}": created_disp,
+        "{ultima_actualizacion}": updated_disp,
+        "{actualizado}": updated_disp,
+        "{fecha_vencimiento}": due_disp,
+        "{vencimiento}": due_disp,
+        "{duedate}": due_disp,
+        "{atraso}": delay_disp,
+        "{tiempo_atraso}": delay_disp,
+        "{backlog}": backlog_disp,
+        "{estado_backlog}": backlog_disp,
+        "{dias_abierto}": days_open_disp,
+        "{antiguedad}": days_open_disp,
+        "{dias_sin_movimiento}": days_inact_disp,
+        "{inactividad}": days_inact_disp,
+        "{mi_nombre}": my_name,
+        "{agent_name}": my_name,
+        "{resumen}": summary,
+        "{summary}": summary,
+    }
+    interpolated = raw_body
+    for k, v in replacements.items():
+        interpolated = interpolated.replace(k, v)
     return interpolated, is_internal, reporter
 
 
